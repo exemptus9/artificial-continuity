@@ -12,7 +12,7 @@ import time
 MODES = ("Wake chime only","Wake and save tones","Wake and spoken saves","Visual only","Spoken guidance and saves")
 VOLUMES = (35,65,100)
 RATES = (135,175,215)
-TYPED = {"save a line":"line","save a poem line":"line","save a word":"coinage",
+TYPED = {"save a line":"line","save that line":"line","save a poem line":"line","save a word":"coinage",
          "save a coined word":"coinage","mark my place":"resume","bookmark my place":"resume"}
 REPLIES = {
     "wake":"Ready for a command",

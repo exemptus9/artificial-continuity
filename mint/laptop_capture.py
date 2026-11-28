@@ -454,7 +454,7 @@ def capture(arc,root,cfg,input_args):
                 awake=time.monotonic()+8;cmd=cmd[matched.end():]
                 event="Wake heard · ready for a command";event_at=time.monotonic()
                 sound_cue(root,"wake")
-            if cmd in ("save that","save this","keep that","remember that","keep the last minute","save the last minute","you missed one"):
+            if cmd in ("save that","save this","keep that","remember that","keep the last minute","save the last minute","you missed one") or (cmd=="save that line" and time.monotonic()>=awake):
                 (root/"bookmark").touch(mode=0o600);event="Save requested · recent audio";event_at=time.monotonic();awake=0
             elif cmd in ("finish passage","finish the poem","finish the story","finish the draft"):
                 requests.put("finish");awake=0

@@ -32,7 +32,7 @@ def rules():
 LEAD = r"^(?:(?:okay|so|well|hey|uh|um|yeah|actually)[ ,]+)*"
 WRITING_INTROS = {
     "autoword": re.compile(LEAD+r"(?:i (?:just )?(?:coined|invented|made up) (?:a|this|the) (?:new )?(?:word|term)|my (?:new|coined) word is)\b"),
-    "autoline": re.compile(LEAD+r"(?:here(?:'s| is) (?:a|the|my) (?:new )?(?:line|verse|stanza|poem|song|lyric)s? i (?:just )?(?:wrote|made up)|i just (?:wrote|made up) (?:a|this|the) (?:new )?(?:line|verse|stanza|poem|song|lyric)s?|i(?:'m| am) (?:improvising|freestyling|writing|drafting|composing) (?:a|my|this) (?:new )?(?:verse|line|song|poem|stanza)|i(?:'m| am) making (?:this|it) up as i go)\b"),
+    "autoline": re.compile(LEAD+r"(?:here(?:'s| is) (?:a|the|my) (?:new )?(?:line|verse|stanza|poem|song|lyric)s? i (?:just )?(?:wrote|made up)|i just (?:wrote|made up) (?:a|this|the) (?:new )?(?:line|verse|stanza|poem|song|lyric)s?|i(?:'m| am) (?:improvising|freestyling|writing|drafting|composing) (?:a|the|my|this) (?:new )?(?:verse|line|song|poem|stanza)|i(?:'m| am) making (?:this|it) up as i (?:go|ago))\b"),
     "autorevision": re.compile(LEAD+r"(?:let me (?:rewrite|rework|try|change) my (?:last |first )?(?:line|verse|stanza|ending)(?: again)?|i(?:'m| am) (?:rewriting|revising|reworking) my (?:last |first )?(?:line|verse|stanza|ending)|a better (?:line|ending) for my (?:poem|verse|song|story) (?:is|would be))\b"),
 }
 INTRO_FILL = re.compile(r"^(?:(?:the word is|i call it|it(?:'s| is) called|it (?:goes|is)|here it is|like this|called|okay|uh|um|so|is)\b[ ,:–—-]*)+")

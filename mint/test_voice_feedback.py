@@ -85,7 +85,8 @@ class VoiceFeedbackTests(unittest.TestCase):
                     def send(self,position,block):
                         positions.append((position,len(block)))
                         if not commands:
-                            callbacks[0]("Lexi save a line")
+                            callbacks[0]("save that line")
+                            callbacks[0]("Lexi save that line")
                             callbacks[0]("finish passage")
                             # Reproduce our own prompt reaching the microphone. The raw PCM continues.
                             feedback.hold(root,.35)
@@ -100,11 +101,12 @@ class VoiceFeedbackTests(unittest.TestCase):
                 self.assertTrue((root/"enabled").exists())
                 self.assertEqual(next(root.glob("segment-*.pcm")).read_bytes(),pcm)
                 self.assertTrue(any(a+n!=b for (a,n),(b,_) in zip(positions,positions[1:])))
-                for kind in ("line","resume"):
+                for kind in ("mark","line","resume"):
                     files=list(root.glob(kind+"-*.pcm"));self.assertEqual(len(files),1)
                     capture.finish(arc,files[0],capture.BASE)
                 events=[e["event"] for e in feedback.history(root)]
                 self.assertIn("no-passage",events)
+                self.assertIn("mark",events)
                 self.assertIn("line",events)
                 self.assertIn("resume",events)
                 self.assertNotIn("paused",events)

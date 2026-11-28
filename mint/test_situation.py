@@ -77,6 +77,8 @@ class CreativeEvidenceTests(unittest.TestCase):
             ("I'm making this up as I go, a lake keeps its own hours","autoline"),
             ("I'm writing a new poem, a lake keeps its own hours","autoline"),
             ("I'm drafting a verse: silver rivers fall","autoline"),
+            ("i am drafting the verse it goes a lake keeps its own hours","autoline"),
+            ("i am making this up as i ago the streets are singing in the rain","autoline"),
             ("Let me rewrite my last line, a lake keeps its own hours","autorevision"),
             ("I just coined a word called brighthush","autoword"),
         ]:
