@@ -10,14 +10,39 @@ a=("$ADB" -s "$SERIAL")
 "${a[@]}" install -r -g "$APP"
 "${a[@]}" install -r -t build/RecallSmoke.apk
 "${a[@]}" install -r -t -g build/contender/Contender.apk
-"${a[@]}" shell input keyevent KEYCODE_WAKEUP
-"${a[@]}" shell wm dismiss-keyguard
+# Slow inference and codec fixtures can outlast Android's idle screen timeout.
+# Explicit KEYCODE_SLEEP checks still run and assert the display stays off.
+prior_timeout=$("${a[@]}" shell settings get system screen_off_timeout | tr -d '\r')
+restore_timeout() {
+  if [[ "$prior_timeout" == null ]]; then "${a[@]}" shell settings delete system screen_off_timeout
+  else "${a[@]}" shell settings put system screen_off_timeout "$prior_timeout"; fi
+}
+trap restore_timeout EXIT
+"${a[@]}" shell settings put system screen_off_timeout 600000
+wake_ui() {
+  "${a[@]}" shell input keyevent KEYCODE_WAKEUP
+  "${a[@]}" shell wm dismiss-keyguard
+}
+failure_state() {
+  local phase=$1 state="build/receipts/$1-ui.txt" tree="/data/local/tmp/recall-$1-ui.xml"
+  # The disposable test user has synthetic content. Keep the emulator's display
+  # state untouched until these diagnostics have captured the actual failure.
+  {
+    "${a[@]}" shell dumpsys power | awk '/mWakefulness=|Display Power: state=|mScreenOffTimeoutSetting=/{print}'
+    "${a[@]}" shell dumpsys window | awk '/mCurrentFocus=|mFocusedApp=|mDreamingLockscreen=/{print}'
+    timeout 12 "${a[@]}" shell uiautomator dump --compressed "$tree" </dev/null || true
+  } >"$state" 2>&1
+  cat "$state"
+  "${a[@]}" pull "$tree" "build/receipts/$phase-ui.xml" >/dev/null 2>&1 || true
+  "${a[@]}" shell rm -f "$tree"
+}
 mkdir -p build/receipts
 failed=0
 for phase in archive restart asr creative journal microphone overlay contention longsession; do
+  wake_ui
   if [[ "$phase" = restart ]]; then "${a[@]}" shell am force-stop org.continuity.recall.test; fi
   if ! "${a[@]}" shell am instrument -w -e phase "$phase" org.totalrecall.smoke/org.totalrecall.listening.RecallSmoke | tee "build/receipts/$phase.txt"; then failed=1; fi
-  if ! grep -q "outcome=PASS_$phase" "build/receipts/$phase.txt"; then failed=1; fi
+  if ! grep -q "outcome=PASS_$phase" "build/receipts/$phase.txt"; then failed=1; failure_state "$phase"; fi
 done
 # Exercise the visible System UI controls on the disposable emulator with swipe lock enabled.
 prior_lock=$("${a[@]}" shell locksettings get-disabled | tr -d '\r')
@@ -30,7 +55,8 @@ restore_shade() {
     else "${a[@]}" shell settings put secure "${pair%%:*}" "${pair#*:}"; fi
   done
 }
-trap restore_shade EXIT
+trap 'restore_shade; restore_timeout' EXIT
+wake_ui
 "${a[@]}" shell locksettings set-disabled false
 "${a[@]}" shell settings put secure lock_screen_show_notifications 1
 "${a[@]}" shell settings put secure lock_screen_show_silent_notifications 1

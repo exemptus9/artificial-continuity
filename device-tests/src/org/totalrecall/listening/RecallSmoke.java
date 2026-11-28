@@ -535,16 +535,21 @@ public final class RecallSmoke extends Instrumentation {
         info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
         getUiAutomation().setServiceInfo(info);
     }
-    private AccessibilityNodeInfo node(String label){
-        for(AccessibilityWindowInfo window:getUiAutomation().getWindows()){
-            AccessibilityNodeInfo root=window.getRoot();
-            if(root==null)continue;
-            for(AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText(label)){
-                if(label.equalsIgnoreCase(n.getText()==null?"":n.getText().toString())
-                        ||label.contentEquals(n.getContentDescription()==null?"":n.getContentDescription()))return n;
-            }
+    private AccessibilityNodeInfo findInRoot(AccessibilityNodeInfo root,String label){
+        if(root==null)return null;
+        for(AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText(label)){
+            if(label.equalsIgnoreCase(n.getText()==null?"":n.getText().toString())
+                    ||label.contentEquals(n.getContentDescription()==null?"":n.getContentDescription()))return n;
         }
         return null;
+    }
+    private AccessibilityNodeInfo node(String label){
+        for(AccessibilityWindowInfo window:getUiAutomation().getWindows()){
+            AccessibilityNodeInfo found=findInRoot(window.getRoot(),label);
+            if(found!=null)return found;
+        }
+        // The focused window can become available before the interactive-window list.
+        return findInRoot(getUiAutomation().getRootInActiveWindow(),label);
     }
     private AccessibilityNodeInfo waitNode(String label){
         final AccessibilityNodeInfo[] result=new AccessibilityNodeInfo[1];
