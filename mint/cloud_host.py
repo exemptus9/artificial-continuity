@@ -51,7 +51,7 @@ APK_SHA = "31e1445722b887e96cb8b6d2ae1e8124426181410f2d09c6ee29d0495f50aaf4"
 APK_MIME = "application/vnd.android.package-archive"
 APK_KEY = "total-recall/installers/"+APK_SHA+"/"+APK_NAME
 
-MINT_INSTALLER = Path(__file__).resolve().parent / "total-recall-desk_0.34.0_amd64.deb"
+MINT_INSTALLER = Path(__file__).resolve().parent / "total-recall-desk_0.35.0_amd64.deb"
 
 INSTALLER_NAMES = {"/downloads/android": "Android app", "/downloads/mint": "Linux Mint app"}
 

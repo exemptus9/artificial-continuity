@@ -86,7 +86,27 @@ def main():
                 page.get_by_role('button',name='Refresh archive').click();expect(page.get_by_text('A line for the morning')).to_be_visible();capture('archive-desktop')
                 page.locator('#period').select_option('30');expect(page.locator('#view')).to_have_attribute('aria-busy','false');page.locator('#period').select_option('7')
                 page.get_by_role('button',name='Daily totals').click();expect(page.get_by_role('heading',name='Daily totals')).to_be_visible();page.keyboard.press('Escape')
+                sounds=[dict(label='Possible sound',quote='Typing' if i%2==0 else 'Speech + Music',
+                             situation='Speech with typing' if i==7 else '',sound=True,
+                             seconds=i/4,stamp=f'0:0{i//4}') for i in range(11)]
+                with arc.connection() as db:
+                    db.execute('INSERT INTO recording_evidence VALUES(?,?,?,?,?)',
+                               ('clip','synthetic-clip-0',0,'sound patterns',json.dumps(sounds)))
                 page.get_by_text('A line for the morning',exact=True).click();expect(page.get_by_text('Recognized speech')).to_be_visible();capture('archive-detail')
+                timeline=page.locator('.sound-timeline')
+                timeline.locator('summary').click()
+                expect(timeline.get_by_text('8 of 11 shown')).to_be_visible()
+                timeline.get_by_role('button',name='Show more changes').click()
+                expect(timeline.get_by_text('11 of 11 shown')).to_be_visible()
+                select=timeline.get_by_label('Find a sound or situation')
+                select.select_option('Music')
+                expect(timeline.get_by_text('5 of 5 shown')).to_be_visible()
+                select.select_option('Speech with typing')
+                expect(timeline.get_by_text('1 of 1 shown')).to_be_visible()
+                expect(timeline.get_by_text('Possible context · Speech with typing')).to_be_visible()
+                timeline.get_by_role('button',name='Play at 0:01').click()
+                wait_audio(page.locator('audio').first,'a=>a.currentTime>=1.7')
+                timeline.locator('summary').click()
                 with page.expect_download() as wav_download:page.get_by_role('link',name='Download original').click()
                 pcm=Path(wav_download.value.path()).read_bytes()[44:]
                 page.get_by_text('Make an excerpt').click();page.get_by_label('Start (seconds)').fill('0.25');page.get_by_label('End (seconds)').fill('0.75')

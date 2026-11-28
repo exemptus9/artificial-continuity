@@ -115,6 +115,7 @@ def search_preview(db,row,terms,recognized):
                 return dict(field="Saved journal line",text=matched_excerpt(wording,terms) or wording[:160],line=line,at=at)
     meta=json.loads(row["metadata"])
     labels=json.loads(row["filedLabels"] or "[]")
+    partial=None
     for label,value,needles in (
             ("Filed title",row["filedName"],terms),("Correction",meta.get("correction"),terms),
             ("Transcript",row["content"],terms),("Filed writing",row["filedWriting"],terms),
@@ -126,19 +127,33 @@ def search_preview(db,row,terms,recognized):
             timed=journal_match(value,needles)
             if timed:return timed
         snippet=matched_excerpt(value,needles) if isinstance(value,str) else None
-        if snippet:return dict(field=label,text=snippet)
+        if snippet:
+            candidate=dict(field=label,text=snippet)
+            if all(term in value.casefold() for term in terms):return candidate
+            partial=partial or candidate
     cues=db.execute("""SELECT ev.mode,ec.value FROM recording_evidence ev,json_each(ev.cues) ec
                        WHERE ev.id=? AND ev.kind=? ORDER BY ev.offset,ec.key,ev.mode""",(row["id"],row["kind"]))
     for mode,raw in cues:
         cue=json.loads(raw)
-        snippet=matched_excerpt(cue.get("quote"),terms)
-        if snippet:
-            result=dict(field="Recognized in audio",text=snippet)
+        is_sound=mode=="sound patterns" or bool(cue.get("sound"))
+        label=cue.get("quote","")
+        context=cue.get("situation","") if is_sound else ""
+        text=label
+        field="Possible sound" if is_sound else "Recognized in audio"
+        if context and any(term in context.casefold() and term not in label.casefold() for term in terms):
+            text=context if all(term in context.casefold() for term in terms) else label+" · "+context
+            field="Possible situation"
+        snippet=matched_excerpt(text,terms)
+        if not snippet:continue
+        result=dict(field=field,text=snippet)
+        if is_sound:result["sound"]=True
+        if all(term in text.casefold() for term in terms):
             at=cue.get("seconds")
-            if isinstance(at,(int,float)) and 0<=at<row["durationMs"]/1000:
+            if isinstance(at,(int,float)) and 0<=at<(row["durationMs"] or 0)/1000:
                 result.update(seconds=at,stamp=situation.stamp(at))
             return result
-    return None
+        partial=partial or result
+    return partial
 
 SPELLING_WORD=re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 SPELLING_LIMIT=250
@@ -236,7 +251,12 @@ def items(arc,kind,q,limit,offset,category="",start=None,end=None,device="all",o
         recognized.extend(variants)
         prepared=where.pop()
         parts=[prepared for _ in [term,*variants]]
-        parts.append("instr(fold_text(coalesce(rv.name,'')||' '||coalesce(rv.writing,'')||' '||coalesce(rv.labels,'')||' '||coalesce(rv.heard,'')||' '||coalesce(st.body,'')),?)>0 OR EXISTS(SELECT 1 FROM recording_evidence ev,json_each(ev.cues) ec WHERE ev.id=a.id AND ev.kind=a.kind AND instr(fold_text(json_extract(ec.value,'$.quote')),?)>0)")
+        parts.append("""instr(fold_text(coalesce(rv.name,'')||' '||coalesce(rv.writing,'')||' '||coalesce(rv.labels,'')||' '||coalesce(rv.heard,'')||' '||coalesce(st.body,'')),?)>0
+            OR EXISTS(SELECT 1 FROM recording_evidence ev,json_each(ev.cues) ec
+                      WHERE ev.id=a.id AND ev.kind=a.kind AND instr(fold_text(
+                          coalesce(json_extract(ec.value,'$.quote'),'') || ' ' ||
+                          CASE WHEN ev.mode='sound patterns' OR json_extract(ec.value,'$.sound')=1
+                               THEN coalesce(json_extract(ec.value,'$.situation'),'') ELSE '' END),?)>0)""")
         parts.append("a.kind='journal' AND EXISTS(SELECT 1 FROM journal_keeps k WHERE k.id=a.id AND instr(fold_text(k.label),?)>0)")
         where.append("("+ " OR ".join(parts)+")")
         args.extend((term,*variants,term,term,term))
@@ -322,14 +342,18 @@ def lookup(arc,kind,uid):
         evidence=list(db.execute("SELECT offset,mode,cues FROM recording_evidence WHERE kind=? AND id=? ORDER BY offset,mode",(kind,uid)))
     groups=situation.context_for(result)
     for offset,mode,cues in evidence:
-        if json.loads(cues):groups.append(dict(source="Recording · "+mode+" · "+situation.stamp(offset),items=json.loads(cues)))
+        entries=json.loads(cues)
+        if mode=="sound patterns":
+            for entry in entries:entry["sound"]=True
+        if entries:groups.append(dict(source="Recording · "+mode+" · "+situation.stamp(offset),items=entries))
     result["situation"]=groups
     result["story"]["draft"]=situation.story_draft(groups)
     return result
 
 # Stable labels written by Android SelectiveEngine and Store. A single clip can have several.
 CLIP_LABELS={
-    "forge word":"coined", "poem line":"verse", "manual keep":"manual",
+    "forge word":"coined", "forge lexicon":"coined", "poem line":"verse", "possible verse":"unattributed",
+    "performance":"performance", "draft revision":"revision", "manual keep":"manual",
     "missed moment":"missed", "project decision":"decision", "connection":"connection", "excerpt":"excerpt"
 }
 

@@ -50,22 +50,23 @@ KEEP_TYPES = {
 }
 
 CREATIVE_CUES = {
-    "autoword": ("Possible coined word","Forge Lexicon",re.compile(r"\b(?:i (?:just )?(?:coined|invented) (?:a|the|this) (?:new )?(?:word|term)|my (?:new|coined) word)\b")),
-    "autoline": ("Possible poem line","Poem line",re.compile(r"\b(?:here(?:'s| is) (?:a|the) (?:refrain|poem|stanza)|the (?:opening line|next (?:stanza|verse)) (?:is|goes)|a line for (?:a|the|my) poem)\b")),
-    "autorevision": ("Possible draft revision","Draft revision",re.compile(r"\b(?:let me (?:try|say) that line again|a better (?:line|ending) (?:is|would be)|replace the last line)\b")),
+    "autoword": ("Possible coined word","Forge Lexicon"),
+    "autoline": ("Possible poem line","Poem line"),
+    "autorevision": ("Possible draft revision","Draft revision"),
+    "autoperformance": ("Possible vocal performance","Performance"),
 }
-KEEP_TYPES.update({kind:(title,category) for kind,(title,category,_) in CREATIVE_CUES.items()})
-
-def creative_cue(words):
-    text=words.casefold().replace("’","'")
-    return next((key for key,(_,_,pattern) in CREATIVE_CUES.items() if pattern.search(text)),None)
+KEEP_TYPES.update(CREATIVE_CUES)
+AUTO_REASON = "Possible creative phrase heard by the offline recognizer"
+AUTO_PREFIX = "Automatic suggestion · "
 
 class CreativeTail:
     """A short trailing window appended to the optional creative bookmark on disk."""
-    def __init__(self,root,kind,recent,now):
+    def __init__(self,root,kind,recent,now,evidence):
         start=now-round(len(recent)*1000/BYTES_PER_SECOND)
         self.path=root/f"{kind}-{start}-{secrets.token_hex(6)}.pcm.part"
         self.file=self.path.open("xb")
+        # Save the source cue before this audio becomes eligible for ingest.
+        write(self.path.with_suffix("").with_suffix(".evidence.json"),evidence)
         self.file.write(recent)
         self.remaining=5*BYTES_PER_SECOND
 
@@ -360,8 +361,15 @@ def finish(arc,path,cfg):
             with wave.open(str(wav),"wb") as out,path.open("rb") as src:
                 out.setparams((1,2,RATE,0,"NONE",""));out.writeframes(src.read(size))
             archive=Path(tmp)/"clip.zip"
+            reason = "Passage requested by voice" if prefix=="passage" else "Requested on laptop"
+            if prefix in CREATIVE_CUES:
+                evidence=read(path.with_suffix(".evidence.json"),"")
+                if evidence:
+                    basis="A performance cue and nearby singing were heard" if prefix=="autoperformance" else "The speaker introduced their own wording"
+                    reason=f'{AUTO_PREFIX}{basis}. Recognized cue: “{evidence}”. Authorship unconfirmed.'
+                else:reason=AUTO_REASON
             meta=dict(id=uid,title=title,startedAtMillis=start,durationMs=ms,sha256=storage.sha_file(wav),
-                audio="audio/"+uid+".wav",category=category,reason="Possible creative phrase heard by the offline recognizer" if prefix in CREATIVE_CUES else "Passage requested by voice" if prefix=="passage" else "Requested on laptop",transcript="")
+                audio="audio/"+uid+".wav",category=category,reason=reason,transcript="")
             with zipfile.ZipFile(archive,"w") as z:
                 # A restarted ingest must produce the very same transfer bytes.
                 z.writestr(zipfile.ZipInfo(meta["audio"]),wav.read_bytes())
@@ -385,8 +393,9 @@ def finish(arc,path,cfg):
             write(receipt_file, receipt)
     write(path.parent/"last.json", receipt)
     path.unlink()
+    if prefix in CREATIVE_CUES:path.with_suffix(".evidence.json").unlink(missing_ok=True)
     if mark:
-        event="creative" if prefix in CREATIVE_CUES else prefix
+        event="performance" if prefix=="autoperformance" else "creative" if prefix in CREATIVE_CUES else prefix
         detailed=read(path.parent/"sound.json",SOUND_MODES[0])==SOUND_MODES[4]
         text=f"{voice_feedback.REPLIES[event]}. {ms/1000:.1f} seconds on this laptop." if detailed else None
         sound_cue(path.parent,event,text)
@@ -423,7 +432,9 @@ def capture(arc,root,cfg,input_args):
     journal=JournalSpool(root,cfg.get("recognitionGain",0)) if cfg.get("journal") else None
     practice=live_words.WordFeed(root,voice_check.FIFO)
     requests=queue.SimpleQueue();passage=None;passage_start=0
-    candidate=None;last_candidate=float("-inf")
+    candidate=None;last_candidate=float("-inf");creative=situation.CreativeEvidence()
+    creative_words=queue.SimpleQueue()
+    quoted_until=-1
     counter=0;awake=0;event="";event_at=0;cue="";cue_at=0;last_cue=""
     def flush_passage():
         nonlocal passage,passage_start
@@ -432,13 +443,11 @@ def capture(arc,root,cfg,input_args):
             path.write_bytes(passage);path.rename(path.with_suffix(""))
         passage=None
     def heard(words):
-        nonlocal counter,awake,event,event_at,cue,cue_at,last_cue,last_candidate
+        nonlocal counter,awake,event,event_at,cue,cue_at,last_cue,quoted_until
         if not (root/"enabled").exists() or voice_feedback.guarded(root):return
         counter+=len(words.split());cmd=words.lower().strip()
-        if cfg.get("creativeCatches") and time.monotonic()-last_candidate>=90:
-            kind=creative_cue(words)
-            if kind:
-                requests.put(kind);last_candidate=time.monotonic()
+        if cfg.get("creativeCatches"):
+            creative_words.put((stream_id,time.monotonic(),words))
         matched=re.match(r"^(?:hey recall|total recall|hey lexi|lexi)(?: |$)",cmd)
         if cfg.get("commands",True):
             if matched:
@@ -473,7 +482,9 @@ def capture(arc,root,cfg,input_args):
                 else:event=sound_cue(root,"unclear")
                 awake=0;event_at=time.monotonic()
         if cmd:
-            found=situation.interpret([(speech_context.correct(words),"",None)])
+            if situation.source_cues(cmd.replace("’","'")):
+                quoted_until=time.monotonic()+18
+            found=situation.interpret([(speech_context.correct(words),"",None)],time.monotonic()<=quoted_until)
             if found and found[0]["label"]!="Source excerpt":
                 label=found[0]["label"]
                 if label!=cue:last_cue, cue=cue,label
@@ -511,6 +522,7 @@ def capture(arc,root,cfg,input_args):
                     stream_id=secrets.token_hex(12);stream_pos=secrets.randbits(61)
                     levels=mic_input.LevelWindow()
                     if sounds:sounds.reset()
+                    creative=situation.CreativeEvidence();quoted_until=-1
                 last_input=time.monotonic()
                 if segment is None:
                     if not room(arc,root):raise OSError("Storage low; waiting for space")
@@ -538,6 +550,20 @@ def capture(arc,root,cfg,input_args):
                         flush_passage();passage=bytearray();passage_start=now
                 if candidate and candidate.add(block):
                     candidate.finish();candidate=None
+                if cfg.get("creativeCatches") and not guarded:
+                    current=time.monotonic()
+                    singing=bool(sounds and "Singing or rap" in sounds.label())
+                    match=creative.singing(current) if singing else None
+                    while not creative_words.empty():
+                        source,at,words=creative_words.get()
+                        if source==stream_id and current-at<=3:
+                            found=creative.hear(words,at,singing)
+                            if found:match=found
+                    if match and candidate is None and current-last_candidate>=90:
+                        kind,evidence=match
+                        candidate=CreativeTail(root,kind,ring[-cfg["keep"]*BYTES_PER_SECOND:],now,evidence)
+                        event=CREATIVE_CUES[kind][0]+" · keeping five more seconds"
+                        event_at=last_candidate=current
                 if awake and time.monotonic()>=awake:
                     awake=0;event=sound_cue(root,"timeout");event_at=time.monotonic()
                 while not requests.empty():
@@ -549,10 +575,7 @@ def capture(arc,root,cfg,input_args):
                             out.write(recent);out.flush();os.fsync(out.fileno())
                         path.rename(path.with_suffix(""))
                         continue
-                    if cmd in CREATIVE_CUES and candidate is None:
-                        candidate=CreativeTail(root,cmd,ring[-cfg["keep"]*BYTES_PER_SECOND:],now)
-                        event="Possible creative phrase · keeping five more seconds";event_at=time.monotonic()
-                    elif cmd=="start" and passage is None:
+                    if cmd=="start" and passage is None:
                         passage=bytearray(ring[-4*BYTES_PER_SECOND:]);passage_start=now-round(len(passage)*1000/BYTES_PER_SECOND)
                         event=sound_cue(root,"started");event_at=time.monotonic()
                     elif cmd=="start":
@@ -573,7 +596,7 @@ def capture(arc,root,cfg,input_args):
                     recognition_error=live.get("error","")
                     if recognition_error and not reported_recognition_error:
                         sound_cue(root,"decoder");reported_recognition_error=True
-                    write(root/"status.json",dict(state="Recording",captionEngine=True,journalEnabled=bool(journal),stream=stream_id,words=counter,voice=(event if time.monotonic()-event_at<8 else ""),cue=("Capturing passage" if passage is not None else cue if time.monotonic()-cue_at<45 else ""),lastCue=(cue if passage is not None or time.monotonic()-cue_at>=45 else last_cue),at=now,system=cfg["source"],device=cfg.get("device","default"),recognitionGain=cfg.get("recognitionGain",0),recognitionError=recognition_error,practiceStream=True,promptSpeaking=voice_feedback.guarded(root),commandWindow=max(0,math.ceil(awake-time.monotonic())),**measured,seconds=round(seg_bytes/BYTES_PER_SECOND),elapsed=int(time.monotonic()-began),available=min(cfg["keep"],len(ring)//BYTES_PER_SECOND)))
+                    write(root/"status.json",dict(state="Recording",recorderVersion=RECORDER_VERSION,captionEngine=True,journalEnabled=bool(journal),stream=stream_id,words=counter,voice=(event if time.monotonic()-event_at<8 else ""),cue=("Capturing passage" if passage is not None else cue if time.monotonic()-cue_at<45 else ""),lastCue=(cue if passage is not None or time.monotonic()-cue_at>=45 else last_cue),at=now,system=cfg["source"],device=cfg.get("device","default"),recognitionGain=cfg.get("recognitionGain",0),recognitionError=recognition_error,practiceStream=True,promptSpeaking=voice_feedback.guarded(root),commandWindow=max(0,math.ceil(awake-time.monotonic())),**measured,seconds=round(seg_bytes/BYTES_PER_SECOND),elapsed=int(time.monotonic()-began),available=min(cfg["keep"],len(ring)//BYTES_PER_SECOND)))
                     report=time.monotonic()
                     if config(root)!=cfg:return
                 if seg_bytes>=cfg["seconds"]*BYTES_PER_SECOND:seal()
@@ -588,6 +611,9 @@ def capture(arc,root,cfg,input_args):
         except subprocess.TimeoutExpired:proc.kill();proc.wait()
         proc.stdout.close();seal();flush_passage()
         if candidate:candidate.finish()
+RECORDER_VERSION = "0.35.0"
+
+
 def worker(arc):
     os.umask(0o077);root=folder(arc)
     with (root/"worker.lock").open("a") as lock:
@@ -756,7 +782,7 @@ def panel(arc):
     if not (root/"last-keep.json").exists():
         with arc.connection() as db:
             clip=db.execute("""SELECT id,title,started,duration FROM clips
-                WHERE id GLOB 'desk-keep-*' AND reason!='Possible creative phrase heard by the offline recognizer' ORDER BY started+duration DESC LIMIT 1""").fetchone()
+                WHERE id GLOB 'desk-keep-*' AND reason!=? AND reason NOT LIKE ? ORDER BY started+duration DESC LIMIT 1""",(AUTO_REASON,AUTO_PREFIX+"%")).fetchone()
         if clip:write(root/"last-keep.json",dict(id=clip[0],title=clip[1],at=clip[2],duration=clip[3]))
 
     journal_bar=ttk.Frame(box)
@@ -878,7 +904,7 @@ def panel(arc):
         ttk.Label(p,text="Say “Hey Recall” or “Lexi,” then “save a line,” “save a word,” “mark my place,” “status,” “last save,” or “what can I say.” You have eight seconds after the wake acknowledgement. Say “start a passage” after waking, then “finish passage” at the end. “Save that” also works directly.",wraplength=370).pack(anchor="w")
         automatic=tk.BooleanVar(value=c["creativeCatches"])
         ttk.Checkbutton(p,text="Keep possible creative phrases automatically",variable=automatic).pack(anchor="w")
-        ttk.Label(p,text="Offline speech cues such as “I coined a word” or “let me try that line again” save recent audio and up to five seconds after recognition. Review these in the archive.",wraplength=370).pack(anchor="w")
+        ttk.Label(p,text="For a draft, say “Here’s a line I just wrote” and the line together. After a pause, introduce it with “It goes…” To mark a performance, say “I’m singing along.” A nearby singing sound supports that label. Review the evidence on each clip.",wraplength=370).pack(anchor="w")
         gain=tk.StringVar(value=next(label for label,value in mic_input.GAIN_CHOICES.items() if value==c["recognitionGain"]))
         ttk.Label(p,text="Input gain for live words and voice commands").pack(anchor="w")
         ttk.Combobox(p,textvariable=gain,values=tuple(mic_input.GAIN_CHOICES),state="readonly").pack(fill="x")
@@ -1076,7 +1102,10 @@ def panel(arc):
         ready=status=="Recording"
         if ready:
             elapsed=s.get("elapsed",0)
-            state.set(f"Recording  ·  {elapsed//60}:{elapsed%60:02}  ·  mic {s.get('level',0)}%")
+            detail=f"Recording  ·  {elapsed//60}:{elapsed%60:02}  ·  mic {s.get('level',0)}%"
+            if s.get("recorderVersion")!=RECORDER_VERSION:
+                detail+="\nUpdate ready. When finished recording, stop and sign out of Mint, then sign back in."
+            state.set(detail)
         else:state.set(status)
         cfg=config(root)
         live=read(display,{}) if ready and (show_words.get() or cfg["ambientSounds"]) else {}

@@ -131,6 +131,32 @@ class OwnerWorkflow(unittest.TestCase):
             self.assertNotIn("filedWriting",result)
         self.assertEqual(result["match"]["seconds"],.5)
 
+    def test_analyzed_sounds_and_situations_keep_source_and_playback_time(self):
+        import situation
+        uid=self.stage(True)
+        sound=dict(label="Possible sound",quote="Typing",stamp="0:00",seconds=.25,
+                   sound=True,situation="Speech alongside keyboard activity")
+        heard=dict(label="Source excerpt",quote="I wrote a line.",stamp="0:00",seconds=.75)
+        result=dict(sounds=[sound],soundAvailable=True,cues=[heard])
+        def scanned(stream, *_):
+            self.assertTrue(stream.read())
+            return result
+        with patch.object(situation,"new_decoder"),patch.object(situation,"scan",side_effect=scanned):
+            situation.analyze_audio(self.arc,dict(kind="clip",id=uid))
+        full=web.lookup(self.arc,"clip",uid)
+        self.assertIn(sound,[cue for group in full["situation"] for cue in group["items"]])
+        self.assertIn(heard["quote"],full["story"]["draft"])
+        for field in (full["transcript"],full["review"]["writing"],full["story"]["draft"]):
+            self.assertNotIn("Typing",field)
+            self.assertNotIn("keyboard",field)
+        for q,label,t in (("typing","Possible sound",.25),("keyboard activity","Possible situation",.25),
+                          ("typing keyboard","Possible situation",.25),("wrote","Recognized in audio",.75)):
+            match=web.items(self.arc,"clip",q,5,0)["items"][0]["match"]
+            self.assertEqual((match["field"],match["seconds"]),(label,t))
+            self.assertEqual(bool(match.get("sound")),label!="Recognized in audio")
+        both=web.items(self.arc,"clip","keyboard wrote",5,0)["items"][0]["match"]
+        self.assertNotIn("seconds",both)
+
     def test_similar_spelling_requires_source_words_and_current_filters(self):
         uid=self.stage(True)
         ref=dict(kind="clip",id=uid)

@@ -120,3 +120,9 @@ In the overlay menu, **My words & phrases** remembers how you write a phrase the
 While recording, **Sound · Possible** shows a match from the original microphone signal. The recognizer checks roughly one-second windows for patterns such as typing, speech, birds, music, and rain. It can suggest two overlapping patterns. A weaker match needs a second consecutive window. Silence or ambiguous audio can show **No clear sound match**. The label expires when fresh input stops. Sound recognition is on by default. Change it under **Settings → Capture**. With voice commands and spoken guidance enabled, say **“Lexi, what do you hear?”**
 
 In the shared or local archive, open saved audio and select **Analyze original recording**. **Sound timeline** lists changes with playback buttons. A saved sound suggestion is searchable and stays separate from quoted speech. Each analysis covers up to ten minutes, with continuation for longer recordings. Original audio and journal transfer settings still control what reaches the shared archive. Phone and laptop classify locally, including offline. The amd64 installation bundles Google’s YAMNet model and LiteRT for Python 3.11–3.13.
+
+## Searching sounds and situations in 0.35
+
+Open a recording and choose **Analyze original recording**. In the sound timeline, choose a sound or situation from the list to see its playback points. A recording with many changes initially shows eight. **Show more changes** reveals the next eight. The list also appears when reopening a previously analyzed recording. Archive search distinguishes possible sounds and situations from recognized speech.
+
+A situation such as **Speech with keyboard activity** requires repeated evidence for both sounds over a short stretch. It can still come from a television or another person. Replay the original when the source matters.

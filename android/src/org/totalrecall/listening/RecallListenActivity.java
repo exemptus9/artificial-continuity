@@ -519,7 +519,7 @@ public final class RecallListenActivity extends Activity {
     private void about(){
         new AlertDialog.Builder(this).setTitle("Selective listening")
             .setMessage("Start a session while everyone nearby knows the microphone is active. Speak naturally as you work. The meter shows microphone input, and the live words are an on-device transcription.\n\n"
-                +"Repeated lines, rhymes, words you define and project decisions can trigger a clip. Recall includes the lead-in. Under More → Capture sensitivity, choose More saves for freestyle or Fewer saves for a quieter timeline.\n\n"
+                +"A spoken draft introduction followed by material can save a poem line. Rhymes alone can save possible verse. Singing and attributed lyrics can save a performance. Recall includes the lead-in. Under More → Capture sensitivity, choose More saves for freestyle or Fewer saves for a quieter timeline.\n\n"
                 +"Say “Hey Recall, save that” to keep the preceding minute, or “Hey Recall, start a passage” before improvising. Find all commands under Live & saved → Voice commands. Rate clips to tune later selections.\n\n"
                 +"With full audio off, ordinary audio expires from memory. Archive & sync can retain the complete audio, and Text journal can retain the recognized words. An interrupted microphone creates a coverage gap until input returns. Pause releases the microphone. Resume starts a new audio segment and marks the break.")
             .setPositiveButton("Got it",null).show();

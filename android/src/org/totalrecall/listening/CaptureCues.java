@@ -58,6 +58,8 @@ final class CaptureCues implements AutoCloseable {
         if(kind.contains(SelectiveEngine.DECISION))return Cue.DECISION;
         return Cue.CLIP;
     }
+    private final Context app;
+    private SoundAnswerVoice soundVoice;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
     private final SoundPool pool;
@@ -70,6 +72,7 @@ final class CaptureCues implements AutoCloseable {
     private boolean closed;
     private long busyUntil,playingUntil;
     CaptureCues(Context c){
+        app=c.getApplicationContext();
         prefs=c.getSharedPreferences("recall-speech",0);
         pool=new SoundPool.Builder().setMaxStreams(2).setAudioAttributes(new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
@@ -130,6 +133,12 @@ final class CaptureCues implements AutoCloseable {
     void answer(Cue cue,boolean explicitTap){
         if(explicitTap || enabled(prefs,"spokenAnswers"))queue(cue,false,explicitTap?null:"spokenAnswers",false,true);
     }
+    void answerSound(String words){
+        if(closed || !enabled(prefs,"spokenAnswers"))return;
+        interrupt();
+        if(soundVoice==null)soundVoice=new SoundAnswerVoice(app,prefs);
+        soundVoice.say(words);
+    }
     private void queue(Cue cue,boolean tone,String voiceKey,boolean automatic,boolean immediate){
         boolean speak=voiceKey==null || !voiceKey.isEmpty();
         if(closed || (!tone && !speak))return;
@@ -167,6 +176,7 @@ final class CaptureCues implements AutoCloseable {
     }
     private void interrupt(){
         main.removeCallbacksAndMessages(null);
+        if(soundVoice!=null)soundVoice.stop();
         if(lastStream!=0){pool.stop(lastStream);lastStream=0;}
         if(lastVoiceToken!=0){CuePlaybackGate.end(lastVoiceToken);lastVoiceToken=0;}
         busyUntil=0;playingUntil=0;
@@ -175,6 +185,6 @@ final class CaptureCues implements AutoCloseable {
     void finishPending(){main.postDelayed(this::close,Math.max(0,busyUntil-SystemClock.elapsedRealtime())+900);}
     public void close(){
         if(closed)return;
-        closed=true;interrupt();pool.release();
+        closed=true;interrupt();if(soundVoice!=null)soundVoice.close();pool.release();
     }
 }

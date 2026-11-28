@@ -274,7 +274,8 @@ async function dashboard(ver){const [overview,items,info]=await Promise.all([get
   add(right,heading('Workspace'),storage(info),heading('Recent activity',link('View activity','#activity')),eventPanel((overview.events||[]).slice(0,2)));
   $('view').replaceChildren(discovery(),hero(overview),add(e('div','section-grid'),left,right));}
 function metric(label,value){return add(e('div'),e('p','',label),e('strong','',value));}
-const patternNames={coined:'Coined-word candidates',verse:'Poetry and freestyle candidates',manual:'Manual keeps',
+const patternNames={coined:'Coined-word candidates',verse:'Poetry and freestyle candidates',unattributed:'Possible verse · authorship unknown',
+  performance:'Performances',revision:'Draft revisions',manual:'Manual keeps',
   missed:'Missed moments',decision:'Project decisions',connection:'Connections',excerpt:'Excerpts',other:'Other labels'};
 function clipPatterns(summary){
   const panel=e('div','panel pattern-panel');
@@ -1077,9 +1078,41 @@ function evidenceRows(items,audio){
     if(audio && Number.isFinite(cue.seconds)){
       row.append(button('Play at '+cue.stamp,()=>{audio.currentTime=cue.seconds;audio.play().catch(()=>notice('Use the player to start playback.'));},'text-link'));
     }else if(cue.stamp)row.append(e('span','row-sub','  '+cue.stamp));
-    row.append(e('p','',cue.sound?cue.quote:'“'+cue.quote+'”'));group.append(row);
+    row.append(e('p','',cue.sound?cue.quote:'“'+cue.quote+'”'));
+    if(cue.sound && cue.situation)row.append(e('p','row-sub','Possible context · '+cue.situation));
+    group.append(row);
   }
   return group;
+}
+function soundTimeline(title,items,audio,open=false){
+  const panel=e('details','sound-timeline');
+  panel.open=open;
+  panel.append(e('summary','',title+' · '+items.length+' sound '+(items.length===1?'change':'changes')));
+  const filter=e('select'),rows=e('div'),count=e('span','row-sub');
+  count.setAttribute('role','status');
+  const labels=cue=>(cue.quote||'').split(' + ').filter(Boolean).concat(cue.situation?[cue.situation]:[]);
+  const choices=[...new Set(items.flatMap(labels))].sort((a,b)=>a.localeCompare(b));
+  const all=e('option','','All sounds and situations');all.value='';filter.append(all);
+  for(const name of choices)filter.append(e('option','',name));
+  if(choices.length>1)panel.append(add(e('label'),'Find a sound or situation',filter));
+  let matches=items,shown=0;
+  const more=button('Show more changes',()=>{
+    const existing=shown;
+    render();
+    const firstNew=rows.children[existing]?.querySelector('button');
+    if(firstNew)firstNew.focus();
+  },'text-link');
+  function render(){
+    const page=matches.slice(shown,shown+8);
+    rows.append(...Array.from(evidenceRows(page,audio).children));
+    shown+=page.length;more.hidden=shown>=matches.length;
+    count.textContent=shown+' of '+matches.length+' shown';
+  }
+  filter.onchange=()=>{
+    matches=filter.value?items.filter(cue=>labels(cue).includes(filter.value)):items;
+    shown=0;rows.replaceChildren();render();
+  };
+  render();return add(panel,rows,more,count);
 }
 function storyPanel(full){
   const box=e('section','detail-block'),body=e('textarea'),status=e('p','status');
@@ -1113,7 +1146,7 @@ function situationPanel(full,audio,story){
   for(const group of groups){
     const cues=group.items.filter(cue=>cue.label!=='Source excerpt');
     if(cues.length && cues[0].sound){
-      const saved=e('details');saved.append(e('summary','',group.source+' · '+cues.length+' sound changes'),evidenceRows(cues,audio));box.append(saved);
+      box.append(soundTimeline(group.source,cues,audio));
     }else if(cues.length)box.append(e('p','row-sub',group.source),evidenceRows(cues,audio));
     else box.append(e('p','section-note',group.source+' · no explicit situation cue found.'));
   }
@@ -1134,10 +1167,7 @@ function situationPanel(full,audio,story){
         r.cues.length?evidenceRows(r.cues,audio):e('p','section-note','No words recognized in this range.'));
       status.textContent='Speech and playback times are approximate. Background noise counts toward the sound level.';
       if(r.sounds?.length){
-        const patterns=e('details');patterns.open=true;
-        patterns.append(e('summary','','Sound timeline · '+r.sounds.length),evidenceRows(r.sounds.slice(0,8),audio));
-        if(r.sounds.length>8){const rest=e('details');rest.append(e('summary','','More sound changes · '+(r.sounds.length-8)),evidenceRows(r.sounds.slice(8),audio));patterns.append(rest);}
-        report.append(patterns);
+        report.append(soundTimeline('Sound timeline',r.sounds,audio,true));
       }else if('soundAvailable' in r){
         report.append(e('p','section-note',r.soundAvailable?'No clear environmental sound match in this range.':'Sound recognition unavailable for this analysis.'));
       }
@@ -1153,7 +1183,11 @@ async function openItem(item,jump={}){if(modalCleanup){modalCleanup();modalClean
     const d=e('h2','',full.review?.name||full.title||full.category||kindName(full.kind));d.id='detail-title';const meta=add(e('div','detail-meta'),e('span','',dateTime(full.startedAtMillis)),e('span','','·'),e('span','',full.kind==='journal'?bytes(full.bytes):duration(full.durationMs)));
     const nodes=[d,meta];
     if(jump.clock)nodes.push(e('p','section-note','Playback is cued near your remembered time, '+dateTime(jump.at)+'.'));
-    if(jump.match)nodes.push(e('p','match-context','Recognized at '+jump.match.stamp+' · “'+jump.match.text+'”'),e('p','section-note','Playback starts up to three seconds before this passage.'));
+    if(jump.match){
+      const m=jump.match;
+      const passage=m.sound?m.field+' at '+m.stamp+' · '+m.text:'Recognized at '+m.stamp+' · “'+m.text+'”';
+      nodes.push(e('p','match-context',passage),e('p','section-note',m.sound?'Playback starts up to three seconds before this sound.':'Playback starts up to three seconds before this passage.'));
+    }
     if(jump.journal){nodes.push(button('Back to journal',()=>openItem(jump.journal,{reader:jump.reader}),'text-link'),e('p','section-note','Press play to listen near the recognized line.'));}if(full.kind==='journal'){const download=e('a','btn','Download journal');download.prepend(icon('download'));download.href=mediaPath(full)+'?download=1';download.download='';nodes.push(journalNavigation(full.id),journalReader(full,jump.reader),download);}else{nodes.push(...player(full,jump.at));if(full.reason)nodes.push(contentBlock('Why it was kept',full.reason));if(full.transcript||full.kind==='clip')nodes.push(contentBlock('Recognized speech',full.transcript||'No transcript available.'));}
     const playerNode=nodes.find(node=>node?.classList?.contains('player'));
     if(playerNode)nodes.push(micComparison(full,playerNode.querySelector("audio")));

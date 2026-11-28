@@ -27,16 +27,124 @@ def rules():
     return [(label, re.compile(pattern, re.I)) for label,pattern in (r.split("\t",1) for r in rows)]
 
 
-def interpret(passages):
+# Only an explicit first-person introduction is evidence of composing. A rhyme,
+# title, or remembered lyric by itself says nothing about who created the words.
+LEAD = r"^(?:(?:okay|so|well|hey|uh|um|yeah|actually)[ ,]+)*"
+WRITING_INTROS = {
+    "autoword": re.compile(LEAD+r"(?:i (?:just )?(?:coined|invented|made up) (?:a|this|the) (?:new )?(?:word|term)|my (?:new|coined) word is)\b"),
+    "autoline": re.compile(LEAD+r"(?:here(?:'s| is) (?:a|the|my) (?:new )?(?:line|verse|stanza|poem|song|lyric)s? i (?:just )?(?:wrote|made up)|i just (?:wrote|made up) (?:a|this|the) (?:new )?(?:line|verse|stanza|poem|song|lyric)s?|i(?:'m| am) (?:improvising|freestyling|writing|drafting|composing) (?:a|my|this) (?:new )?(?:verse|line|song|poem|stanza)|i(?:'m| am) making (?:this|it) up as i go)\b"),
+    "autorevision": re.compile(LEAD+r"(?:let me (?:rewrite|rework|try|change) my (?:last |first )?(?:line|verse|stanza|ending)(?: again)?|i(?:'m| am) (?:rewriting|revising|reworking) my (?:last |first )?(?:line|verse|stanza|ending)|a better (?:line|ending) for my (?:poem|verse|song|story) (?:is|would be))\b"),
+}
+INTRO_FILL = re.compile(r"^(?:(?:the word is|i call it|it(?:'s| is) called|it (?:goes|is)|here it is|like this|called|okay|uh|um|so|is)\b[ ,:–—-]*)+")
+QUESTION = re.compile(r"^(?:what|where|who|how|when|why|can you|could you|do you|did you)\b")
+NON_MATERIAL = re.compile(r"\b(?:yesterday|tomorrow|last (?:year|week)|i (?:forgot|forget|can't remember|don't remember|haven't started|have not started)|back (?:then|in)|when i was|(?:in|from) (?:18|19|20)\d\d|borrowed from|i(?:'ll| will) (?:tell|show) you|hold on|wait a (?:minute|second)|just kidding|never mind|nevermind|you know)\b")
+WAKE_WORDS = re.compile(r"^(?:hey recall|total recall|hey lexi|lexi)\b")
+CREDIT_LABELS = {"Performance","Lyrics or quotation","Playback mentioned","Media sign-off"}
+DRAFT_LABELS = {"Creative idea","Draft revision"}
+
+
+def source_cues(text):
+    return {name for name, pattern in rules() if name in CREDIT_LABELS and pattern.search(text)}
+
+
+class CreativeEvidence:
+    """Short-lived source context from one microphone stream. All results are suggestions."""
+    def __init__(self):
+        self.quoted_until = -1
+        self.pending = None
+
+    def singing(self, now):
+        if self.pending:
+            kind, intro, expires = self.pending
+            if expires < now:
+                self.pending = None
+            elif kind == "autoperformance":
+                self.pending = None
+                return kind, intro
+        return None
+
+    def hear(self, words, now, singing=False):
+        quote = " ".join(words.split())[:500]
+        text = quote.casefold().replace("’","'")
+        sources = source_cues(text)
+        if WAKE_WORDS.match(text):
+            self.pending = None
+            return None
+        if sources or any(c in text for c in '"“”'):
+            self.pending = None
+            self.quoted_until = now + 18
+            # A report of someone else's performance is not a live performance cue.
+            performance = dict(rules())["Performance"].match(text)
+            if performance and not (sources & {"Media sign-off","Playback mentioned"}) and not any(c in text for c in '"“”'):
+                self.pending = ("autoperformance",quote,now+12)
+                if singing:return self.singing(now)
+            return None
+        if now <= self.quoted_until or singing or text.endswith("?"):
+            if singing:self.pending = None
+            return None
+        for kind, pattern in WRITING_INTROS.items():
+            match = pattern.match(text)
+            if match:
+                self.pending = None
+                material = text[match.end():].strip(" .,:;–—-")
+                if not material or INTRO_FILL.fullmatch(material):
+                    self.pending = (kind,quote,now+9)
+                    return None
+                break
+        else:
+            if not self.pending:return None
+            kind, intro, expires = self.pending
+            self.pending = None
+            if expires < now or kind == "autoperformance":return None
+            material = text
+            quote = intro + " / " + quote
+            # A pause often marks a topic change. Require a short word candidate
+            # or an explicit continuation before borrowing the previous cue.
+            if not INTRO_FILL.match(material) and not (kind == "autoword" and len(material.split())==1):
+                return None
+        material = INTRO_FILL.sub("",material).strip()
+        tokens = re.findall(r"[a-z]+(?:'[a-z]+)?",material)
+        if not tokens or QUESTION.match(material) or NON_MATERIAL.search(material):return None
+        if tokens[0] in {"of","for","about","to","but","when","because","after","from","on","if","once","later","tonight","while","next","called","titled","that"}:
+            return None
+        if kind == "autoword":
+            if tokens[0] in {"no","yes","yeah","yep","okay","right","today","again","about","but","for","to","from","that","really","it","and","now","on","the"}:return None
+        elif len(tokens)<3:return None
+        return kind, quote[:300]
+
+
+def interpret(passages, recent_quotation=False):
     found = {}
     first = None
+    source_until = -1
+    last_speaker = ""
     for text, stamp, seconds in passages:
+        # Selected audio provides seconds. Journal lines carry a local clock, held
+        # separately from their playback offset, and sometimes a known speaker.
+        clock, _, speaker = stamp.partition(" · ")
+        at = seconds
+        if at is None and re.fullmatch(r"\d{2}:\d{2}:\d{2}",clock):
+            hh, mm, ss = map(int,clock.split(":"))
+            at = 3600*hh+60*mm+ss
+        if speaker!=last_speaker or (at is not None and at<source_until-18):
+            source_until = -1
+        last_speaker = speaker
+        attribution_context = 3 if recent_quotation or (at is not None and at<=source_until) else 0
         for line in re.split(r"(?<=[?!.])\s+|\n+", text):
             line = line.strip()
             if not line:
                 continue
             first = first or dict(label="Source excerpt", quote=line[:190], stamp=stamp, seconds=seconds)
+            normalized = line.casefold().replace("’","'")
+            if source_cues(normalized) or any(c in line for c in '"“”'):
+                attribution_context = 3
+                if at is not None:source_until=at+18
+            else:
+                attribution_context = max(0,attribution_context-1)
+            media = bool(re.search(r" · Media(?:$| ·)",stamp))
             for label, rule in rules():
+                if label in DRAFT_LABELS and (attribution_context or media):
+                    continue
                 if label in found:
                     continue
                 hit = rule.search(line.replace("’","'"))
@@ -71,7 +179,8 @@ def context_for(item):
 def story_draft(groups):
     roles={"Question":"A question came up","Possible decision":"The words suggest a decision",
            "Possible next step":"A possible next step was mentioned","Possible obstacle":"A possible obstacle came up",
-           "Creative idea":"An idea surfaced","Time reference":"The timing mentioned was",
+           "Creative idea":"A writing idea was mentioned","Performance":"Singing or performing was mentioned",
+           "Lyrics or quotation":"Lyrics or quoted words were mentioned","Time reference":"The timing mentioned was",
            "Needs checking":"Something was left uncertain","Source excerpt":"One passage reads"}
     seen=set()
     sentences=[]

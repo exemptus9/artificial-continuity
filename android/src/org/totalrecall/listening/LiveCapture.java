@@ -22,7 +22,33 @@ public final class LiveCapture {
     static volatile String roomStatus="Room filter off",micSignal="";
     private static String soundLabel="";
     private static long soundAt;
-    static synchronized void sound(String text,long at){soundLabel=text;soundAt=at;}
+    private static String recentAmbient="";
+    private static long recentAmbientAt;
+    static synchronized void sound(String text,long at){
+        soundLabel=text;soundAt=at;
+        if(text.isEmpty() || at==Long.MAX_VALUE){recentAmbient="";recentAmbientAt=0;}
+        else if(text.startsWith("Possible · ") && !text.equals("Possible · Speech")){
+            recentAmbient=text.substring("Possible · ".length());recentAmbientAt=at;
+        }
+    }
+    static synchronized String soundAnswer(boolean enabled,long t){
+        if(!enabled)return "Sound recognition is off.";
+        if(!active || waiting || t-lastLevel>=750)return "Waiting for microphone input.";
+        if(soundAt==Long.MAX_VALUE)return "Sound recognition is unavailable.";
+        if(soundLabel.isEmpty() || t-soundAt>=3000)return "Waiting for a fresh sound reading.";
+        if(!soundLabel.startsWith("Possible · "))return "No clear sound match.";
+        String heard=soundLabel.substring("Possible · ".length());
+        // The question itself often becomes the latest speech observation.
+        if(heard.equals("Speech") && !recentAmbient.isEmpty() && t-recentAmbientAt<8000)
+            return "Speech now. A few seconds ago, possibly "+spokenSounds(recentAmbient)+".";
+        return "Possibly "+spokenSounds(heard)+".";
+    }
+    private static String spokenSounds(String label){
+        return label.replace(" + "," and ").replace(" · ",", ").toLowerCase(java.util.Locale.US);
+    }
+    static synchronized boolean singingNow(){
+        return active && !waiting && now()-soundAt<3000 && soundLabel.contains("Singing or rap");
+    }
     private static String situation="",previousSituation="";
     private static long situationAt,situationSeq,previousSituationSeq;
     static synchronized void noteSituation(String label){
@@ -150,7 +176,7 @@ public final class LiveCapture {
     static synchronized void stop(String label){clear();active=false;waiting=false;state=bounded(label,200);}
     static synchronized void waitFor(String label){clear();waiting=true;state=bounded(label,200);}
     static synchronized void resume(String label){clear();waiting=false;state=bounded(label,200);}
-    private static void clear(){soundLabel="";soundAt=0;buffered=0;roomStatus="Room filter off";micSignal="";situation=previousSituation="";situationSeq=previousSituationSeq=0;voiceSession(-1,false);clipWarningUntil=0;event=flagLabel="";latestClip=-1;latestSaveTime=0;recent.clear();partial="";lastSave="";reason="";level=0;lastLevel=now()-1000;partialAt=now()-WINDOW;}
+    private static void clear(){sound("",0);buffered=0;roomStatus="Room filter off";micSignal="";situation=previousSituation="";situationSeq=previousSituationSeq=0;voiceSession(-1,false);clipWarningUntil=0;event=flagLabel="";latestClip=-1;latestSaveTime=0;recent.clear();partial="";lastSave="";reason="";level=0;lastLevel=now()-1000;partialAt=now()-WINDOW;}
     static synchronized void saved(String what,String why){saved(-1,what,why);}
     static synchronized void saved(long id,String what,String why){saved(id,what,why,false);}
     static synchronized void saved(long id,String what,String why,boolean finishingPause){

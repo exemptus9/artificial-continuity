@@ -236,3 +236,11 @@ In **Full journal → Chapters & sync**, use **Save chapter now** during a recor
 ## Environmental sounds in 0.34
 
 During listening the overlay can show **Sound · Possible** for a sound pattern in the microphone input. The expanded view separates these suggestions from words and conversation cues. The small view gives live words priority and can show a sound between phrases. In **Capture review → Capture choices**, toggle **Recognize sounds around me while listening**. Inference runs offline on a background thread, uses the original signal before recognition gain, and skips the app’s feedback playback. Uploaded recordings can be analyzed in the shared archive to see and replay sound changes.
+
+During listening, ask **“Lexi, what do you hear?”** for the current sound reading. If the question itself registers as speech, the answer can also mention a different sound heard in the preceding eight seconds. The reply appears in the live feedback. To hear it aloud, enable **Answer spoken questions** in the voice feedback options and use an installed offline English Android voice.
+
+## Asking about the room in 0.35
+
+While listening, say **“Lexi, what do you hear?”** A recent sound can still be reported when your question temporarily fills the microphone. The answer distinguishes a fresh match, stale input, and disabled recognition. Spoken answers use an installed offline English voice when enabled.
+
+A suggested **Performance** or **Possible verse** can help you recover a passage to review. An explicit first-person composition cue with accompanying material supplies stronger evidence for **Poem line**. If a line is yours and you want to keep it immediately, use the manual save control or voice command.

@@ -21,7 +21,7 @@ public final class CreativeSpeechSmoke {
             SelectiveEngine.loadPronunciations(words);
         }
         try (Store store=new Store(target); OfflineSpeech asr=new OfflineSpeech(target)) {
-            String verse=replay(test, store, asr, "verse", SelectiveEngine.POETRY, "rhym");
+            String verse=replay(test, store, asr, "verse", SelectiveEngine.VERSE, "rhym");
             asr.resetStream();
             String coin=replay(test, store, asr, "coin", SelectiveEngine.FORGE, "invented");
             asr.resetStream();

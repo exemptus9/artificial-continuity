@@ -19,6 +19,8 @@ public final class SelectiveEngine {
     public static final int BUFFER_SECONDS = 90;
     public static final String FORGE = "Forge word";
     public static final String POETRY = "Poem line";
+    public static final String VERSE = "Possible verse";
+    public static final String PERFORMANCE = "Performance";
     public static final String DECISION = "Project decision";
     public static final String CONNECTION = "Connection";
     public static final String MANUAL = "Manual keep";
@@ -65,9 +67,10 @@ public final class SelectiveEngine {
         {"Choose a save category","save as","save this as","save that as"},
         {"Hear current status","status","what is the status"},
         {"Hear available commands","help","what can i say"},
-        {"Repeat the last receipt","repeat","repeat that"}
+        {"Repeat the last receipt","repeat","repeat that"},
+        {"Hear recent sounds","what do you hear"}
     };
-    private static final int KEEP_WORD=8, KEEP_LINE=9, KEEP_DECISION=10, CHOOSE=11, STATUS=12, HELP=13, REPEAT=14;
+    private static final int KEEP_WORD=8, KEEP_LINE=9, KEEP_DECISION=10, CHOOSE=11, STATUS=12, HELP=13, REPEAT=14, SOUNDS=15;
     static final String[] CHOICE_WORDS={"word","line","decision","cancel"};
     static boolean choiceWord(String words){
         for(String label:CHOICE_WORDS)if(label.equals(words))return true;
@@ -199,8 +202,9 @@ public final class SelectiveEngine {
         }
     }
 
-    private static final class Segment {
+    private final class Segment {
         final String text, normalized, learningText;
+        final int source = sourceSequence;
         final long at;
         Segment(String text, long at) { this(text,at,text); }
         Segment(String text,long at,String learningText) {
@@ -326,7 +330,7 @@ public final class SelectiveEngine {
     private Hit verse(Segment current) {
         if(routineLine(current.normalized)) return null;
         Line now=new Line(current.normalized);
-        if(internalVerse(now))return new Hit(POETRY,"Three different words rhyme at similar syllabic intervals inside one utterance.",5);
+        if(internalVerse(now))return new Hit(VERSE,"Three different words rhyme at similar syllabic intervals inside one utterance.",5);
         if(now.words.length<3||now.words.length>20)return null;
         List<Line> lines=new ArrayList<>();
         lines.add(now);
@@ -334,7 +338,7 @@ public final class SelectiveEngine {
         long newer=at;
         while(reverse.hasNext() && lines.size()<4){
             Segment past=reverse.next();
-            if(newer-past.at>14L*RATE || at-past.at>36L*RATE || routineLine(past.normalized))break;
+            if(past.source!=current.source || newer-past.at>14L*RATE || at-past.at>36L*RATE || routineLine(past.normalized))break;
             Line candidate=new Line(past.normalized);
             if(candidate.words.length<3 || candidate.words.length>20)break;
             lines.add(candidate);
@@ -344,22 +348,22 @@ public final class SelectiveEngine {
             Line prior=lines.get(1);
             if(now.words.length>=5 && prior.words.length>=5 && similarLength(now.rhythm,prior.rhythm)
                 && rhymes(now.end,prior.end) && (alliterates(now)||alliterates(prior)))
-                return new Hit(POETRY,"Two similarly paced lines rhyme and one also clusters initial sounds.",5);
+                return new Hit(VERSE,"Two similarly paced lines rhyme and one also clusters initial sounds.",5);
         }
         if(lines.size()<3)return null;
         Line prev=lines.get(1), oldest=lines.get(2);
         if(!similarLength(now.rhythm,prev.rhythm)||!similarLength(prev.rhythm,oldest.rhythm))return null;
         if(rhymes(now.end,prev.end)&&rhymes(prev.end,oldest.end)&&rhymes(now.end,oldest.end))
-            return new Hit(POETRY,"Three successive phrases have similar lengths and distinct rhyming endings.",5);
+            return new Hit(VERSE,"Three successive phrases have similar lengths and distinct rhyming endings.",5);
         if(lines.size()==4 && rhymes(now.end,oldest.end) && rhymes(prev.end,lines.get(3).end)
                 && similarLength(oldest.rhythm,lines.get(3).rhythm))
-            return new Hit(POETRY,"Four similarly paced phrases form an alternating end-rhyme pattern.",5);
+            return new Hit(VERSE,"Four similarly paced phrases form an alternating end-rhyme pattern.",5);
         if(repeatedOpening(now,prev) && repeatedOpening(prev,oldest) && now.words.length>=5)
-            return new Hit(POETRY,"Three similarly paced lines repeat an opening with different endings.",5);
+            return new Hit(VERSE,"Three similarly paced lines repeat an opening with different endings.",5);
         int soundPatterns=(alliterates(now)?1:0)+(alliterates(prev)?1:0)+(alliterates(oldest)?1:0);
         if(soundPatterns>=2 && (rhymes(now.end,prev.end)||rhymes(now.end,oldest.end)
                 || repeatedOpening(now,prev) || repeatedOpening(prev,oldest) || soundPatterns==3))
-            return new Hit(POETRY,"Repeated line lengths, clustered initial sounds and parallel phrasing.",4);
+            return new Hit(VERSE,"Repeated line lengths, clustered initial sounds and parallel phrasing.",4);
         return null;
     }
     private static boolean unknownCandidate(String word) {
@@ -489,6 +493,19 @@ public final class SelectiveEngine {
     private final LinkedHashSet<String> tags = new LinkedHashSet<>();
     private final LinkedHashSet<String> reasons = new LinkedHashSet<>();
     private final List<String> keptWords = new ArrayList<>();
+    private int speaker, sourceSequence;
+    private boolean mediaSource, otherSpeaker, singing;
+    private long attributedUntil=-1;
+    synchronized void voiceEvidence(int voice, boolean media, boolean other, boolean sung) {
+        if(voice!=speaker || media!=mediaSource || other!=otherSpeaker){
+            sourceSequence++;
+            attributedUntil=-1;
+        }
+        speaker=voice;
+        mediaSource=media;
+        otherSpeaker=other;
+        singing=sung;
+    }
     private long at, lastLoud, triggerAt, start, previousEnd;
     private long lastVoiceCommand = -10L * RATE;
     private boolean active, stopped, heldVoiceCommand,passage,wakeAnnounced;
@@ -555,12 +572,13 @@ public final class SelectiveEngine {
             if (faintActivity || energy > (long)n*270*270) lastLoud=at;
             if (active && (length == MAX_CLIP || (passage && length>=RATE*30) || (!passage &&
                 (at - triggerAt >= MIN_TAIL && at - lastLoud >= END_SILENCE)))) {
-                boolean continueVerse = length == MAX_CLIP && tags.contains(POETRY)
+                boolean continueVerse = length == MAX_CLIP && (tags.contains(POETRY) || tags.contains(VERSE) || tags.contains(PERFORMANCE))
                     && at - triggerAt <= 30L * RATE && at - lastLoud < END_SILENCE;
+                String continuation=tags.contains(POETRY)?POETRY:tags.contains(PERFORMANCE)?PERFORMANCE:VERSE;
                 commit();
                 if(passage && !stopped){select(POETRY,"Ongoing requested passage.",0);keptWords.clear();}
                 else if (continueVerse && !stopped) {
-                    select(POETRY, "Continuation of the selected passage after the clip length limit.", 0);
+                    select(continuation, "Continuation of the selected passage after the clip length limit.", 0);
                     keptWords.clear(); // the next final utterance is indexed in the new chunk
                 }
             }
@@ -659,6 +677,8 @@ public final class SelectiveEngine {
                         showChoice(new SaveChoice(UUID.randomUUID().toString(),8));
                         listener.onVoice("Choose a save category",false);
                     }
+                }else if(action==SOUNDS){
+                    listener.onSpokenRequest("sounds");
                 }else if(action==STATUS || action==HELP || action==REPEAT){
                     listener.onSpokenRequest(action==STATUS?"status":action==HELP?"help":"repeat");
                 }else if(action>=5){listener.onSession(action);}
@@ -676,7 +696,7 @@ public final class SelectiveEngine {
         }
         if(isFinal)wakeAnnounced=false;
         // A fast uninterrupted passage may not endpoint for many seconds. Score a growing
-        // hypothesis sparingly, and require two independent signals (or a clear coining cue).
+        // hypothesis sparingly. Only tentative verse may be selected before the final wording.
         if (!isFinal) {
             if(!allowAutomatic)return;
             String suffix = body.substring(Math.max(0, body.length()-60));
@@ -689,8 +709,8 @@ public final class SelectiveEngine {
                 String candidate = n;
                 if (tokens.length > 70)
                     candidate = String.join(" ",Arrays.asList(tokens).subList(tokens.length - 70,tokens.length));
-                Hit hint = detect(new Segment(candidate, at));
-                if (hint != null && hint.score >= 5 && (hint.category.equals(POETRY) || hint.category.equals(FORGE)))
+                Hit hint = detect(new Segment(candidate, at),false);
+                if (hint != null && hint.score >= 5 && hint.category.equals(VERSE))
                     select(hint.category, hint.reason, RATE * 45);
             }
             return;
@@ -702,10 +722,12 @@ public final class SelectiveEngine {
         if(wording.length()>MAX_TEXT)wording=wording.substring(wording.length()-MAX_TEXT);
         Segment current = new Segment(body, at, wording);
         if (active) keptWords.add(body);
-        Hit hit = allowAutomatic?detect(current):null;
+        // Remember an attribution even when capture policy excludes that utterance.
+        if(attributed(current.normalized) || quotedPunctuation(current.text))attributedUntil=at+20L*RATE;
+        Hit hit = allowAutomatic?detect(current,true):null;
         recent.addLast(current);
         while (recent.size() > MAX_SEGMENTS) recent.removeFirst();
-        if (hit != null) select(hit.category, hit.reason, hit.category.equals(POETRY) ? RATE * 45 : CONTEXT);
+        if (hit != null) select(hit.category, hit.reason, (hit.category.equals(POETRY) || hit.category.equals(VERSE) || hit.category.equals(PERFORMANCE)) ? RATE * 45 : CONTEXT);
     }
 
     int bufferedSeconds(){return (int)(Math.min(at,WINDOW)/RATE);}
@@ -919,10 +941,37 @@ public final class SelectiveEngine {
         return false;
     }
 
-    private Hit detect(Segment current) {
+    // Anchor at the speaker's own declaration. Embedded/reported/negated claims never
+    // supply authorship; a draft also needs material beyond the declaration itself.
+    private static final String WORK="(?:poem|song|story|verse|stanza|line|lyric|refrain|chorus|parody)";
+    private static final Pattern COMPOSING=Pattern.compile("^(?:(?:okay|so|well|hey|actually) )*(?:"
+        +"(?:i'm|i am) (?:writing|drafting|composing|improvising|making up) (?:a new|my own|a|my|this) "+WORK
+        +"|i (?:just wrote|just made up|just came up with) (?:a new|my own|a|this) "+WORK
+        +"|(?:here's|here is|this is) (?:a new line for my poem|a line for my poem|a line i just wrote|my new verse)"
+        +"|a line just came to me)\\b");
+    private static final Pattern ATTRIBUTION=Pattern.compile("\\b(?:sing(?:ing)? along|karaoke|cover (?:version|of)"
+        +"|(?:the|that|this) (?:song|lyric|poem|line|quote|chorus) (?:goes|says|by|(?:is )?from)"
+        +"|lyrics? (?:go|from)|(?:quoting|reciting) (?:the|a|some|someone|somebody)|(?:i'm|i am) (?:just )?quoting"
+        +"|(?:she|he|they|someone|somebody|the singer|the poet|the songwriter) (?:said|says|sang|sings|wrote)"
+        +"|(?:my|this) favorite lyrics?|not my (?:song|words|line|poem|lyrics)|i didn't write (?:this|that)"
+        +"|on the radio|quote unquote|end quote|(?:the|those|these) (?:song )?lyrics)\\b");
+    private static final Pattern PERFORMING=Pattern.compile("^(?:i'm|i am|we are|we're) (?:singing|rapping|reciting|performing|doing a cover)(?: |$)");
+    private static boolean attributed(String words){return ATTRIBUTION.matcher(words).find();}
+    private static boolean quotedPunctuation(String text){
+        return text.indexOf('"')>=0 || text.indexOf('“')>=0 || text.indexOf('”')>=0;
+    }
+    private static boolean material(String words,boolean afterCue){
+        if(words.matches("^(?:of (?:computer |source )?code|in (?:the |my )?code|(?:on|for|in) (?:a |the |my )?(?:shopping |grocery |to do )?list)(?: |$).*"))return false;
+        if(afterCue && words.matches("^(?:for|about|later|tomorrow|because|if|but|when|after|during|with|inspired by|someday|some day|as soon as)(?: |$).*"))return false;
+        return words.trim().split(" ").length>=4 && !routineLine(words) && !attributed(words)
+            && !has(words,"i don't know","i haven't started","i haven't written","i have not started","haven't written anything",
+                "wish i could","i might write","the meeting","what time","let's talk","need to go","just kidding","never mind","hold on","wait a minute");
+    }
+
+    private Hit detect(Segment current,boolean finalized) {
         String s = current.normalized;
         Segment previous = recent.peekLast();
-        String earlier = previous != null && at - previous.at <= RATE * 24 ? previous.normalized : "";
+        String earlier = previous != null && previous.source==current.source && at - previous.at <= RATE * 24 ? previous.normalized : "";
         boolean meaning = has(s, "someone who", "somebody who", "it means", "that means", "the word for",
                 "a person who", "what it means", "meaning", "means", "i define", "i'd define", "my definition");
         boolean coin = has(s + " " + earlier, "new word", "made up", "i call it", "word i coined",
@@ -930,7 +979,6 @@ public final class SelectiveEngine {
         boolean shared = sharesDistinctiveWord(s, earlier);
         boolean repeated = repeatedDistinctiveWord(s);
         boolean definitionAfterName = meaning && !earlier.isEmpty() && earlier.split(" ").length <= 6;
-        boolean poetry = has(s, "poem line", "line of poetry", "a poem", "this line", "rhymes with");
         String both = earlier.isEmpty() ? s : earlier + " " + s;
         boolean analogy = has(both, "reminds me of", "connected to", "just like", "the same as",
             "the connection", "the link between", "ties into", "connects to", "they're connected", "a parallel");
@@ -941,24 +989,30 @@ public final class SelectiveEngine {
                 "build", "app", "chapter", "draft", "prototype", "feature", "instructions");
         boolean edit = s.matches("(?:let's |please |we should |i'll )?(?:put|move|change|rename|keep|remove|replace|add) .+");
         List<Hit> options = new ArrayList<>();
-        if(has(s,"once upon a time","here is a story","here is a poem","the opening line","a line for my poem","here is the first line","the story begins","let me tell you a story","a line just came to me","here is a stanza"))
-            options.add(new Hit(POETRY,"A spoken introduction to a poem, story or draft.",7));
-        if(!earlier.isEmpty() && has(earlier,"by the time","that winter","that summer","years later","as a child","when i was little","i still remember")
-                && has(s,"i could hear","i could smell","i could feel","it sounded like","it smelled like","the sound of","the smell of"))
-            options.add(new Hit(POETRY,"A scene-setting memory is followed by a sensory detail.",5));
-        if(has(s,"let me rephrase","a better ending","change that line","another way to say","rewrite that line")
-                && has(earlier,"here is a poem","a line","a stanza","my poem","the opening","working title"))
-            options.add(new Hit(POETRY,"A draft cue was followed by an explicit revision.",6));
-        Hit invented = coinage(s, earlier);
-        if (invented != null) options.add(invented);
-        Hit verse = verse(current);
-        if (verse != null) options.add(verse);
-        if (coin || meaning) options.add(new Hit(FORGE, "Language for coining or defining a term.",
-            (coin ? 3 : 0) + (meaning ? 2 : 0) + (shared || repeated || definitionAfterName ? 2 : 0)));
-        int nearRepeat = !routineLine(s) && !routineLine(earlier) && nearRepeatedLine(s, earlier) ? 4 : 0;
-        if (poetry || nearRepeat > 0) options.add(new Hit(POETRY,
-            nearRepeat > 0 ? "A short line was repeated or revised in succession." : "An explicit poetry cue.",
-            nearRepeat + (poetry ? 4 : 0)));
+        boolean quoted=mediaSource || at<=attributedUntil || attributed(s);
+        java.util.regex.Matcher draft=COMPOSING.matcher(s);
+        boolean declaration=draft.find();
+        boolean priorDeclaration=previous!=null && at-previous.at<=12L*RATE && COMPOSING.matcher(earlier).matches();
+        boolean composition=finalized && !quoted && !current.text.endsWith("?") && (declaration && material(s.substring(draft.end()).trim(),true)
+            || !declaration && priorDeclaration && material(s,false));
+        boolean performing=PERFORMING.matcher(s).find();
+        Hit verse=verse(current);
+        if(composition){
+            options.add(otherSpeaker
+                ?new Hit(VERSE,"A voice labeled Another person introduced a draft. Attribution needs review.",6)
+                :new Hit(POETRY,"The speaker introduced a new draft and supplied words for it. Authorship is self-reported.",7));
+        }else if(finalized && ((performing || PERFORMING.matcher(earlier).find()) && singing || verse!=null && (singing || quoted))){
+            options.add(new Hit(PERFORMANCE,quoted?"A lyric or playback cue accompanies the performance. Authorship is unconfirmed.":
+                "Vocal performance cues were heard. Authorship is unconfirmed.",6));
+        }else if(verse!=null && !quoted && !singing){
+            options.add(new Hit(VERSE,verse.reason+" Authorship is unconfirmed.",verse.score));
+        }
+        if(finalized && !quoted && !otherSpeaker && !performing && !singing){
+            Hit invented=coinage(s,earlier);
+            if(invented!=null)options.add(invented);
+            if(coin || meaning)options.add(new Hit(FORGE,"Language for coining or defining a term.",
+                (coin?3:0)+(meaning?2:0)+(shared || repeated || definitionAfterName?2:0)));
+        }
         if (choice || (task && edit)) options.add(new Hit(DECISION, "A choice or concrete project edit.",
             (choice ? 4 : 0) + (task && edit ? 4 : 0) + (task ? 1 : 0)));
         if (analogy) options.add(new Hit(CONNECTION, "A comparison followed by an explanation.",
@@ -987,7 +1041,7 @@ public final class SelectiveEngine {
                 double rival = 0;
                 for (Map.Entry<String,Double> entry : categories.entrySet())
                     if (!entry.getKey().equals(closest.category)) rival = Math.max(rival, entry.getValue());
-                if (bestKeep > rival + .08) category = closest.category;
+                if (bestKeep > rival + .08) category = POETRY.equals(closest.category)?VERSE:closest.category;
             }
             List<String> matched = new ArrayList<>();
             for (String word : normalize(current.learningText).split(" "))
@@ -1002,6 +1056,7 @@ public final class SelectiveEngine {
         if(broadcast && (bestKeep<.60 || closest!=null && closest.markedWord!=null))return null;
         Hit best = null;
         for (Hit h : options) {
+            if((quoted || singing) && VERSE.equals(h.category) || (quoted || singing || otherSpeaker) && FORGE.equals(h.category))continue;
             int net = feedback.containsKey(h.category) ? feedback.get(h.category) : 0;
             int adjusted = h.score + reviewAdjustment + (net >= 2 ? 1 : net <= -2 ? -1 : 0);
             if (adjusted >= 4 - sensitivity && (best == null || adjusted > best.score))
@@ -1028,13 +1083,4 @@ public final class SelectiveEngine {
         return false;
     }
 
-    private static boolean nearRepeatedLine(String current, String previous) {
-        String[] a = current.split(" "), b = previous.split(" ");
-        if (a.length < 3 || a.length > 18 || b.length < 3 || b.length > 18 ||
-            Math.abs(a.length - b.length) > 3) return false;
-        Set<String> left = distinctive(current), right = distinctive(previous);
-        int total = Math.max(left.size(), right.size());
-        left.retainAll(right);
-        return left.size() >= 2 && left.size() * 3 >= total * 2;
-    }
 }

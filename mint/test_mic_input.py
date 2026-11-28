@@ -60,7 +60,7 @@ class MicrophoneTests(unittest.TestCase):
                     def __init__(self,heard):callback.append(heard)
                     def send(self,_position,pcm):
                         boosted.extend(pcm)
-                        callback[0]("I just coined a word")
+                        callback[0]("I just coined a word called glimptide")
                         callback[0]("Hey Recall pause recording")
                     def close(self):pass
                 with patch.object(cap.desk_speech,"LiveStream",Decoder):

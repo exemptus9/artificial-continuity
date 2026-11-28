@@ -17,7 +17,7 @@ TYPED = {"save a line":"line","save a poem line":"line","save a word":"coinage",
 REPLIES = {
     "wake":"Ready for a command",
     "mark":"Moment saved","line":"Line captured","coinage":"Word captured","resume":"Place marked",
-    "passage":"Passage saved","creative":"Creative candidate saved",
+    "passage":"Passage saved","creative":"Creative candidate saved","performance":"Possible performance saved",
     "help":"After the wake chime, say save a line, save a word, mark my place, start a passage, or what do you hear.",
     "unclear":"Command unclear. Try again after the wake chime, or tap Keep moment.",
     "timeout":"Command window closed. Use the wake word to try again.",
@@ -35,7 +35,7 @@ REPLIES = {
     "status":"Laptop monitoring status.",
     "preview":"Sample feedback. Word captured.",
 }
-RECEIPTS = {"mark","line","coinage","resume","passage","creative"}
+RECEIPTS = {"mark","line","coinage","resume","passage","creative","performance"}
 FAILURES = {"unclear","timeout","no-passage","pending","mic","storage","missed","decoder"}
 
 def load(path, default):

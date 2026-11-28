@@ -101,13 +101,17 @@ class ArchiveTests(unittest.TestCase):
             add_clip(db,"b","  forge WORD + Forge word + Manual keep  ",first+2000,4000)
             add_clip(db,"c","Missed moment + Project decision + Connection",first+3000,1000)
             add_clip(db,"d","Excerpt + Future label",first+3500,20)
+            add_clip(db,"performance","Performance",first+4000,1000)
+            add_clip(db,"verse-source","Possible verse",first+4300,1000)
+            add_clip(db,"rewrite","Draft revision + Forge Lexicon",first+4400,1000)
             add_clip(db,"outside","Forge word",first-3000,1000)
             add_clip(db,"day-two","",first+store.DAY+1000,7000)
         o=web.overview(self.arc,first,first+store.DAY*2,0)
         grouped={g["key"]:(g["count"],g["latestClipId"]) for g in o["clipPatterns"]}
-        self.assertEqual(grouped,{"coined":(2,"b"),"verse":(1,"a"),"manual":(1,"b"),"missed":(1,"c"),
+        self.assertEqual(grouped,{"coined":(3,"rewrite"),"unattributed":(1,"verse-source"),"revision":(1,"rewrite"),
+                    "performance":(1,"performance"),"verse":(1,"a"),"manual":(1,"b"),"missed":(1,"c"),
                     "decision":(1,"c"),"connection":(1,"c"),"excerpt":(1,"d"),"other":(2,"day-two")})
-        self.assertEqual((o["clipCount"],o["capturedMs"]),(5,12000))
+        self.assertEqual((o["clipCount"],o["capturedMs"]),(8,12000))
         self.assertEqual(o["busiestDay"],dict(date=o["buckets"][1]["date"],capturedMs=7000,tiedDays=1))
         with self.arc.connection() as db:db.execute("UPDATE clips SET duration=5000 WHERE id='day-two'")
         tied=web.overview(self.arc,first,first+2*store.DAY,0)

@@ -88,6 +88,7 @@ jobs:
           0.30.0 32 efdafe96952ab7c253a4dfa970ad3c64619c7be8
           0.31.0 33 622180eaab069e3be812cfbc6e6ab7525219d46e
           0.33.0 34 4ba2a60826304bbff709f3ea874803a680348459
+          0.34.0 35 3bf3b06ee5466672f6216118f5df110079c0e5a3
           VERSIONS
           build_prior() {
             local version=$1 revision=$2 prior="$RUNNER_TEMP/recall-$1"
@@ -124,7 +125,7 @@ jobs:
             timeout 240 bash device-tests/upgrade.sh "$RUNNER_TEMP/recall-upgrades/$version.apk" "$PWD/$current_apk" "$code" </dev/null
             tested=$((tested+1))
           done < "$RUNNER_TEMP/recall-upgrades/versions"
-          test "$tested" -eq 6
+          test "$tested" -eq 7
           timeout 900 bash device-tests/run.sh "$PWD/$current_apk"
       - name: Exercise codec, pinned transfer and browser against the packaged Mint app
         run: |

@@ -38,3 +38,5 @@ dialog{border:1px solid var(--line);border-radius:17px;padding:22px 26px 26px;wi
 
 .journal-line.source-line{border-inline-start:3px solid var(--green,#246247);padding-inline-start:12px;background:var(--card)}
 .line-actions .result-audio{padding:0}.journal-reader .line-actions .quick-find{margin-top:0}.line-actions select,.find-form select{max-width:100%;font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);color:inherit;padding:6px}
+
+.sound-timeline select{max-width:100%;padding:7px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;font:inherit}.sound-timeline>.row-sub{display:block;margin-top:8px}

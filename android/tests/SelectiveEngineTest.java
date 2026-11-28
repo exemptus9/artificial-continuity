@@ -40,7 +40,7 @@ public class SelectiveEngineTest {
         check(f.clips.get(0).startedAtMillis==1770000000000L);
 
         f=new Fixture();
-        f.say("when you reflect I respect"); f.say("when you reflect I show respect");
+        f.say("I am writing my own poem"); f.say("when you reflect I respect"); f.say("when you reflect I show respect");
         f.say("put the instructions on the facing page");
         ended(f,SelectiveEngine.POETRY);
         check(f.clips.get(0).category.contains(SelectiveEngine.DECISION));

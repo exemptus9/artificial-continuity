@@ -60,6 +60,14 @@ public final class RecallService extends Service {
         if(SpokenTake.status.recording)return CaptureCues.Cue.STATUS_TAKE;
         return s.state.startsWith("Keeping")?CaptureCues.Cue.STATUS_CLIP:CaptureCues.Cue.STATUS_LISTEN;
     }
+    private void soundAnswer(){
+        boolean enabled=getSharedPreferences("recall-speech",MODE_PRIVATE).getBoolean("ambientSounds",true);
+        String words=LiveCapture.soundAnswer(enabled,LiveCapture.now());
+        LiveCapture.feedback(words);noticeSoon();
+        noticeHandler.post(()->{
+            if(!destroyed && cues!=null)cues.answerSound(words);
+        });
+    }
     private void answer(String request,boolean tapped){
         CaptureCues.Cue cue=request.equals("repeat")?lastOutcome:request.equals("help")?CaptureCues.Cue.HELP:statusCue(LiveCapture.snapshot());
         LiveCapture.feedback(cue.words);noticeSoon();
@@ -340,6 +348,12 @@ public final class RecallService extends Service {
         final SelectiveEngine.Listener listener;
         final SpokenTake take=new SpokenTake();
         SelectiveEngine engine;
+        void scoreFinal(String words){
+            boolean media=speech.isMedia();
+            VoiceProfiles.Profile source=speech.known();
+            engine.voiceEvidence(speech.lastVoice(),media,source!=null && source.source.equals("Another person"),LiveCapture.singingNow());
+            engine.text(speech.rawWords(),true,!(skipMedia && media),words);
+        }
         void flushWords(){flushWords(true);}
         void flushWords(boolean score){
             String words=speech.finish();
@@ -347,7 +361,7 @@ public final class RecallService extends Service {
                 remember();take.words(speech.rawWords());LiveCapture.attributed(words,speech.lastVoice());
                 Situation.updateLive(RecallService.this,words,speech.isMedia());
                 journal.append(session,epoch,words,false,speech.lastVoice(),speech.rawWords(),speech.checkWords());
-                if(score)engine.text(speech.rawWords(),true,!(skipMedia && speech.isMedia()),words);
+                if(score)scoreFinal(words);
             }
             speech.newUtterance();LiveCapture.words("",false);
         }
@@ -399,7 +413,7 @@ public final class RecallService extends Service {
                 // A decoder can span an opt-in boundary. Finish and reset it before a fresh
                 // journal epoch, so previously overheard speech never enters the new journal.
                 String before=speech.finish();
-                if(before!=null){take.words(speech.rawWords());LiveCapture.attributed(before,speech.lastVoice());engine.text(speech.rawWords(),true,!(skipMedia && speech.isMedia()),before);}
+                if(before!=null){take.words(speech.rawWords());LiveCapture.attributed(before,speech.lastVoice());scoreFinal(before);}
                 speech.resetStream();
                 journal.finish(session,"Journal setting changed");epoch=latest;
                 session=JournalStore.enabled(RecallService.this)?journal.begin(epoch):-1;
@@ -448,9 +462,9 @@ public final class RecallService extends Service {
             }else if(clock>=nextPartial){
                 nextPartial=clock+140;String partial=speech.partial();
                 LiveCapture.words(partial,false);
-                if(command==null && partial!=null)engine.text(speech.rawPartial(),false,!deferUntilSpeaker);
+                if(command==null && partial!=null)engine.text(speech.rawPartial(),false,!deferUntilSpeaker && !speech.groupsReady() && !LiveCapture.singingNow());
             }
-            if(utterance!=null)engine.text(speech.rawWords(),true,!(skipMedia && speech.isMedia()),utterance);
+            if(utterance!=null)scoreFinal(utterance);
             if(command!=null && (utterance==null || !command.equals(speech.rawWords())) && !stopping.get())engine.text(command,true);
             if(take.add(data,count))takeAction(false);
             if(!stopping.get()){
@@ -471,7 +485,7 @@ public final class RecallService extends Service {
                     String finalWords=speech.finish();
                     if(finalWords!=null){
                         remember();take.words(speech.rawWords());journal.append(session,epoch,finalWords,false,speech.lastVoice(),speech.rawWords(),speech.checkWords());
-                        if(gap && !stopping.get())engine.text(speech.rawWords(),true,!(skipMedia && speech.isMedia()),finalWords);
+                        if(gap && !stopping.get())scoreFinal(finalWords);
                     }else if(partial!=null){take.words(rawPartial);journal.append(session,epoch,partial,true,0,rawPartial);}
                     if(take.active())saveTake();
                     if((gap && !stopping.get()) || (userPaused && engine.passageOpen()) || (ending && engine.isSelecting()))engine.finish();
@@ -508,6 +522,7 @@ public final class RecallService extends Service {
                             case "choose":choiceSession=LongRecording.active;choicePosition=LongRecording.duration;break;
                             case "choiceClosed":choiceSession="";choicePosition=0;break;
                             case "ready":speakWake(true);break;
+                            case "sounds":soundAnswer();break;
                             case "status":case "repeat":case "help":answer(action,false);break;
                         }
                     }

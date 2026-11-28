@@ -85,7 +85,7 @@ public class SelectiveEngineTest {
 
         SelectiveEngine.Example kept=new SelectiveEngine.Example(saved.cueText, saved.category,true,true);
         f=new Fixture(); f.engine.setExamples(Arrays.asList(kept)); f.say("my amber lantern");
-        ended(f,SelectiveEngine.POETRY);
+        ended(f,SelectiveEngine.VERSE);
         check(f.clips.get(0).reason.contains("amber, lantern") && f.clips.get(0).cueText==null);
         f=new Fixture();f.engine.setExamples(Arrays.asList(kept));f.say("amber honey");f.say("bananas and groceries");
         f.engine.finish();check(f.clips.isEmpty());
@@ -186,12 +186,12 @@ public class SelectiveEngineTest {
         f=new Fixture();f.say("hey recall save as");
         f.engine.cueAudio(2*SelectiveEngine.RATE);f.sound(9,0);f.engine.text("word",true);
         check(f.clips.size()==1 && f.clips.get(0).category.equals(SelectiveEngine.FORGE));
-        f=new Fixture();f.say("help");f.say("status");f.say("word");f.say("repeat");
+        f=new Fixture();f.say("help");f.say("status");f.say("word");f.say("repeat");f.say("what do you hear");
         check(f.spoken.isEmpty() && f.clips.isEmpty());
         f.engine.text("hey recall",false);check(f.spoken.isEmpty());
-        f.say("hey recall what can i say");f.say("lexi status");f.say("hey recall repeat");
+        f.say("hey recall what can i say");f.say("lexi status");f.say("lexi what do you hear");f.say("hey recall repeat");
         f.say("hey recall");f.engine.text("hey recall",true);f.say("help");
-        check(f.spoken.equals(Arrays.asList("help","status","repeat","ready","help")) && f.clips.isEmpty());
+        check(f.spoken.equals(Arrays.asList("help","status","sounds","repeat","ready","help")) && f.clips.isEmpty());
         SelectiveEngine.CommandEndpoints pair=new SelectiveEngine.CommandEndpoints();
         check(pair.observe(null,null,"the instructor said",16000)==null);
         check(pair.observe("[unk]",null,"the instructor",17000)==null);
@@ -215,12 +215,53 @@ public class SelectiveEngineTest {
         System.out.println("Hands-free choices passed: frozen audio, cue, origin, deduplication, final labels, cancellation, bounded prompt time, pause, status, help and repeat.");
     }
 
+    private static void authorship() {
+        ignore("I am writing a new poem");
+        ignore("I am writing a new poem about the birds outside");
+        ignore("she said I'm writing a new poem","silver windows gather the morning");
+        ignore("I am not writing a new poem","silver windows gather the morning");
+        ignore("I am writing a new poem tomorrow after work","silver windows gather the morning");
+        ignore("I just wrote a line of code to fix that");
+        ignore("I just wrote a line. Of code to fix that.");
+        ignore("I just wrote a line.","Of code to fix that.");
+        ignore("I just wrote a line on the grocery list");
+        ignore("I just wrote a line.","On the grocery list.");
+        ignore("this line is late","this line is late");
+        ignore("once upon a time","that summer I walked home","I could smell the rain");
+        retain(SelectiveEngine.POETRY,"a line just came to me","silver windows gather the morning");
+        retain(SelectiveEngine.POETRY,"I just wrote a line silver windows gather the morning");
+        ignore("I'm singing along to that old song");
+        Fixture cover=new Fixture();cover.engine.voiceEvidence(1,false,false,true);
+        cover.say("I'm singing along to that old song");ended(cover,SelectiveEngine.PERFORMANCE);
+        Fixture music=new Fixture(); music.engine.voiceEvidence(2,false,false,true);
+        music.say("I fold the corners of the night");music.say("my palms disclose a stolen light");music.say("my knuckles close around the bright");
+        ended(music,SelectiveEngine.PERFORMANCE);
+        check(!music.clips.get(0).category.contains(SelectiveEngine.POETRY));
+        Fixture quote=new Fixture();quote.say("the song goes");
+        quote.say("I just wrote a line silver windows gather the morning");
+        quote.engine.finish();check(quote.clips.isEmpty());
+        Fixture boundary=new Fixture();boundary.engine.voiceEvidence(1,false,false,false);
+        boundary.say("I am writing my own poem");boundary.engine.voiceEvidence(2,false,false,false);
+        boundary.say("silver windows gather the morning");boundary.engine.finish();check(boundary.clips.isEmpty());
+        Fixture other=new Fixture();other.engine.voiceEvidence(8,false,true,false);
+        other.say("a line just came to me");other.say("silver windows gather the morning");
+        ended(other,SelectiveEngine.VERSE);check(!other.clips.get(0).category.contains(SelectiveEngine.POETRY));
+        Fixture media=new Fixture();media.engine.voiceEvidence(3,true,false,false);
+        media.say("I just wrote a line silver windows gather the morning");
+        check(!media.engine.isSelecting());media.engine.keepAs(SelectiveEngine.POETRY);
+        check(media.clips.size()==1 && media.clips.get(0).labeledRewind);
+        Fixture partial=new Fixture();partial.sound(3,400);
+        partial.engine.text("I just wrote a line silver windows gather the morning",false);
+        check(!partial.engine.isSelecting());
+        System.out.println("Authorship checks passed for declaration, material, performed verse, quoted speech, media, speaker change, partial and explicit keep.");
+    }
+
     private static void prosody() {
-        retain(SelectiveEngine.POETRY,"I fold the corners of the night","my palms disclose a stolen light","my knuckles close around the bright");
-        retain(SelectiveEngine.POETRY,"I wore a valley painted blue","the ancient glass that I fell through","my broken window knows me too");
-        retain(SelectiveEngine.POETRY,"we whispered names into the stone","a seed of ash concealed the sky","I wandered softly all alone","the last few ghosts forgot to fly");
-        retain(SelectiveEngine.POETRY,"quiet corners cradle coals","broken branches breathe beneath","silver sparrows steal the sky");
-        retain(SelectiveEngine.POETRY,"I walk the street at night and fold my coat in light and send my ghost in flight");
+        retain(SelectiveEngine.VERSE,"I fold the corners of the night","my palms disclose a stolen light","my knuckles close around the bright");
+        retain(SelectiveEngine.VERSE,"I wore a valley painted blue","the ancient glass that I fell through","my broken window knows me too");
+        retain(SelectiveEngine.VERSE,"we whispered names into the stone","a seed of ash concealed the sky","I wandered softly all alone","the last few ghosts forgot to fly");
+        retain(SelectiveEngine.VERSE,"quiet corners cradle coals","broken branches breathe beneath","silver sparrows steal the sky");
+        retain(SelectiveEngine.VERSE,"I walk the street at night and fold my coat in light and send my ghost in flight");
         retain(SelectiveEngine.FORGE,"glimpsanity","that is a word I made up");
         retain(SelectiveEngine.FORGE,"glimpsanity","glimpsaniti");
         retain(SelectiveEngine.FORGE,"suffralchemy","suffralchemy","it means converting hurt into art");
@@ -228,7 +269,7 @@ public class SelectiveEngineTest {
         retain(SelectiveEngine.FORGE,"hyper believer","no I mean hyper boliever");
         Fixture streaming=new Fixture(); streaming.sound(4,900);
         streaming.engine.text("I walk the street at night and fold my coat in light and send my ghost in flight",false);
-        check(streaming.engine.isSelecting()); ended(streaming,SelectiveEngine.POETRY);
+        check(streaming.engine.isSelecting()); ended(streaming,SelectiveEngine.VERSE);
         ignore("we need three bananas","pick up some green limes","put milk on the list");
         ignore("I need the blue socks","I need the blue jeans","I need the blue shirt");
         ignore("go buy the paint in blue","go buy a size two shoe","go buy a tube of glue");
@@ -267,6 +308,7 @@ public class SelectiveEngineTest {
         try(java.io.InputStream in=new java.io.FileInputStream(index)){SelectiveEngine.loadPronunciations(in);}
         check(SelectiveEngine.pronunciationCount()==124903);
         prosody();
+        authorship();
         Fixture f=new Fixture();
         f.say("I had a sandwich for lunch"); f.sound(200,0); f.engine.finish();
         check(f.clips.isEmpty());
@@ -278,7 +320,7 @@ public class SelectiveEngineTest {
         check(f.clips.get(0).startedAtMillis==1770000000000L);
 
         f=new Fixture();
-        f.say("when you reflect I respect"); f.say("when you reflect I show respect");
+        f.say("I am writing my own poem"); f.say("when you reflect I respect"); f.say("when you reflect I show respect");
         f.say("put the instructions on the facing page");
         ended(f,SelectiveEngine.POETRY);
         check(f.clips.get(0).category.contains(SelectiveEngine.DECISION));
@@ -335,7 +377,7 @@ public class SelectiveEngineTest {
         check(!f.engine.isSelecting() && f.clips.size()==2);
         long total=0;for(SelectiveEngine.Clip c:f.clips)total+=c.audio.length;check(total==37L*SelectiveEngine.RATE);
         f=new Fixture();f.say("hey recall");f.sound(9,0);f.say("pause recording");check(f.pauses==0);
-        retain(SelectiveEngine.POETRY,"that summer i went back to the farm","i could smell the earth through the window");
+        ignore("that summer i went back to the farm","i could smell the earth through the window");
         f=new Fixture();f.say("silver dawn walked through my door hey recall save that");
         check(f.clips.size()==1 && f.clips.get(0).transcript.contains("silver dawn"));
         ignore("we went shopping by the road","i had a sandwich for lunch");

@@ -13,7 +13,8 @@ public final class Situation {
     private final Map<String,String> evidence=new LinkedHashMap<>();
     private String first="";
     public String cue(){return evidence.isEmpty()?"":evidence.keySet().iterator().next();}
-    private int passages;
+    private static final Set<String> CREDIT = new HashSet<>(Arrays.asList("Performance","Lyrics or quotation","Media sign-off","Playback mentioned"));
+    private int passages, creditThrough;
     private final Map<String,Integer> lastSeen=new HashMap<>();
     private boolean recent(String cue){return passages-lastSeen.getOrDefault(cue,-10)<=2;}
     public Situation(Context c) throws IOException {
@@ -36,7 +37,14 @@ public final class Situation {
             passages++;
             if(first.isEmpty())first=quote(line,stamp,0);
             String match=line.replace('’','\'');
+            boolean media=stamp.contains(" · Media · ") || stamp.endsWith(" · Media");
+            if(media || line.indexOf('"')>=0 || line.indexOf('“')>=0 || line.indexOf('”')>=0)creditThrough=passages+2;
+            for(String source:CREDIT){
+                Pattern rule=cues.get(source);
+                if(rule!=null && rule.matcher(match).find()){creditThrough=passages+2;break;}
+            }
             for(Map.Entry<String,Pattern> rule:cues.entrySet()){
+                if(passages<=creditThrough && ("Creative idea".equals(rule.getKey()) || "Draft revision".equals(rule.getKey())))continue;
                 Matcher found=rule.getValue().matcher(match);
                 if(found.find()){lastSeen.put(rule.getKey(),passages);evidence.putIfAbsent(rule.getKey(),quote(line,stamp,found.start()));}
             }
@@ -51,6 +59,8 @@ public final class Situation {
         boolean question=evidence.containsKey("Question"),obstacle=evidence.containsKey("Possible obstacle");
         boolean idea=evidence.containsKey("Creative idea"),time=evidence.containsKey("Time reference");
         if(recent("Media sign-off"))return "Possible media playback · a broadcast-style phrase was heard.";
+        if(recent("Performance"))return "Possible performance · the words mention singing or performing.";
+        if(recent("Lyrics or quotation"))return "Possible quotation · the words reference a lyric or another speaker.";
         if(recent("Draft revision") && recent("Creative idea"))return "Possible spoken drafting · an idea and a revision were heard close together.";
         if(recent("Personal recollection") && recent("Sensory detail"))return "Possible storytelling · a personal memory and a sensory detail were heard close together.";
         if(obstacle && (step||question))return "Possible troubleshooting · an obstacle and a question or next step were mentioned.";

@@ -1,4 +1,6 @@
 """On-device sound suggestions from raw mono 16 kHz PCM, independent of speech."""
+from collections import deque
+from functools import lru_cache
 from pathlib import Path
 import queue
 import sys
@@ -11,15 +13,29 @@ if not ASSETS.is_dir():
     ASSETS=Path("/usr/share/total-recall-listening/sound-model")
 
 
+@lru_cache(maxsize=1)
+def definitions():
+    sounds = []
+    situations = []
+    thresholds = {}
+    path = Path(__file__).parent / "web" / "sound-groups.tsv"
+    for line in path.read_text().splitlines():
+        name, *columns = line.split("\t")
+        if name.startswith("@"):
+            situations.append((name[1:], [set(part.split("|")) for part in columns]))
+        else:
+            indices = []
+            for run in columns[0].split(","):
+                ends = run.split("-")
+                indices.extend(range(int(ends[0]), int(ends[-1]) + 1))
+            sounds.append((name, indices))
+            if len(columns) == 3:
+                thresholds[name] = (float(columns[1]), float(columns[2]))
+    return sounds, situations, thresholds
+
+
 def groups():
-    rows=[]
-    for line in (Path(__file__).parent/"web"/"sound-groups.tsv").read_text().splitlines():
-        name,spec=line.split("\t")
-        ids=[]
-        for item in spec.split(","):
-            ends=item.split("-");ids.extend(range(int(ends[0]),int(ends[-1])+1))
-        rows.append((name,ids))
-    return rows
+    return definitions()[0]
 
 
 class Detector:
@@ -45,13 +61,27 @@ class Detector:
 
 class Decisions:
     def __init__(self):
-        self.last=set()
+        self.last = set()
+        self.recent = deque(maxlen=4)
+        self.situation = ""
 
-    def update(self,scores):
-        eligible={k for k,v in scores.items() if v>=.36}
-        names=sorted((k for k in eligible if scores[k]>=.70 or k in self.last),key=scores.get,reverse=True)
-        self.last=eligible
-        return " + ".join(names[:2])
+    def update(self, scores):
+        thresholds = definitions()[2]
+        eligible = {name for name, value in scores.items() if value >= thresholds.get(name, (.36, .70))[0]}
+        confirmed = [name for name in eligible if scores[name] >= thresholds.get(name, (.36, .70))[1] or name in self.last]
+        strongest = sorted(confirmed, key=lambda name: (-scores[name], name))[:2]
+        self.last = eligible
+        self.situation = ""
+        if strongest:
+            self.recent.append(set(strongest))
+            for situation, components in definitions()[1]:
+                if all(sum(bool(frame & part) for frame in self.recent) >= 2 for part in components):
+                    if any(set(strongest) & part for part in components):
+                        self.situation = situation
+                        break
+        else:
+            self.recent.clear()
+        return " + ".join(strongest)
 
 
 class LiveSounds:
@@ -85,12 +115,21 @@ class LiveSounds:
             try:label=decisions.update(model.scores(pcm))
             except (OSError,RuntimeError,ValueError):
                 self.unavailable=True;return
-            last=(g,n);self.result=(g,at,label)
+            last=(g,n);self.result=(g,at,label,decisions.situation)
+
+    def confirmed_labels(self):
+        result = self.result
+        if (result and result[0] == self.generation and time.monotonic() - result[1] < 3
+                and result[2] and not getattr(self, "unavailable", False)):
+            return set(result[2].split(" + "))
+        return set()
 
     def label(self):
         if getattr(self,"unavailable",False):return "Sound recognition unavailable"
         result=self.result
         if result and result[0]==self.generation and time.monotonic()-result[1]<3:
+            if result[3]:
+                return "Possible · " + result[3] + " (" + result[2] + ")"
             return "Possible · "+result[2] if result[2] else "No clear sound match"
         return "Listening for a sound pattern"
 
@@ -115,6 +154,11 @@ class Timeline:
             except (RuntimeError,ValueError,OSError):
                 self.detector=None;return
             at=self.offset+self.samples/16000;self.samples+=WINDOW
-            if label and label!=self.last:
-                self.events.append(dict(label="Possible sound",quote=label,seconds=at,stamp=f"{int(at)//60}:{int(at)%60:02d}",sound=True))
-            self.last=label
+            observation = (label, self.decisions.situation)
+            if label and observation != self.last:
+                event = dict(label="Possible sound", quote=label, seconds=at,
+                             stamp=f"{int(at)//60}:{int(at)%60:02d}", sound=True)
+                if self.decisions.situation:
+                    event["situation"] = self.decisions.situation
+                self.events.append(event)
+            self.last = observation
