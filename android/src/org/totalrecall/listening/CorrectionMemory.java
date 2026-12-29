@@ -55,6 +55,10 @@ final class CorrectionMemory {
 
     static List<Entry> entries(Context context){
         SharedPreferences p=context.getApplicationContext().getSharedPreferences(PREFS,Context.MODE_PRIVATE);
+        return entries(p);
+    }
+
+    static List<Entry> entries(SharedPreferences p){
         ArrayList<Entry> out=new ArrayList<>();
         try{
             JSONArray rows=new JSONArray(p.getString(KEY,"[]"));
