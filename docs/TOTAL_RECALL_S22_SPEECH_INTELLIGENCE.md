@@ -78,6 +78,13 @@ Limit prompts per day/session and allow snooze/disable. Never ask about the same
 - The new engine must beat the Vosk baseline on the fixed S22+ corpus without unacceptable battery, heat, latency, or crash regressions.
 - APK is built, signature-verified, and installed/tested on the target S22+ before calling the feature released.
 
+## Implementation progress (2026-12-28)
+
+- Added `CorrectionMemory.java`: append-only, explicit-confirmation records with source IDs, timestamps, bounded capacity, validation, and duplicate-confirmation idempotency.
+- Integrated confirmed correction pairs into `SpeechContext` as personal spelling rules. They are applied only when the current speaker is identified as `Me`; other speakers do not inherit the owner's corrections.
+- The original transcript/audio remain separate; this mechanism does not claim to train acoustic model weights.
+- Still missing: a user-facing micro-correction card that calls the confirmation API, review/export/forget controls for this new history, Android compile/test, cloud endpoint, and on-device engine trials. Do not call this feature released until those gates pass.
+
 ## Current known baseline
 
 The Android source currently initializes Vosk model `vosk-model-small-en-us-0.15` in `OfflineSpeech.java`. It already has speech-context spelling rules, word-level confidence, retry comparisons, and some review hints. The existing archive/capture path should be extended, not replaced. The current Android build script packages Vosk/JNA and TensorFlow Lite assets and signs the APK using an externally supplied keystore; signing secrets must remain outside GitHub.
