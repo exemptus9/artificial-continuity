@@ -24,7 +24,7 @@ final class SpeechContext {
     }
     private static List<Rule> generic;
     private final SharedPreferences prefs;
-    private String stored=null;
+    private String stored=null, correctionsStored=null;
     private List<Rule> custom=Collections.emptyList();
     SpeechContext(Context c) throws IOException {
         prefs=c.getSharedPreferences("recall-speech",0);
@@ -69,11 +69,14 @@ final class SpeechContext {
     String apply(String previous,String words,VoiceProfiles.Profile speaker){
         if(words==null||words.isEmpty()||!prefs.getBoolean("contextSpelling",true))return words;
         String data=prefs.getString("spellings","[]");
-        if(!data.equals(stored)){
+        String correctionData=prefs.getString("confirmedCorrections","[]");
+        if(!data.equals(stored)||!correctionData.equals(correctionsStored)){
             List<Entry> entries=entries(prefs);entries.sort((a,b)->Integer.compare(b.heard.length(),a.heard.length()));
             ArrayList<Rule> rules=new ArrayList<>();
             for(Entry e:entries)rules.add(new Rule(e.spelling,"(?<![\\p{L}\\p{N}'])("+Pattern.quote(e.heard)+")(?![\\p{L}\\p{N}'])"));
-            custom=rules;stored=data;
+            for(CorrectionMemory.Entry e:CorrectionMemory.entries(prefs))
+                rules.add(new Rule(e.intended,"(?<![\\p{L}\\p{N}'])("+Pattern.quote(e.heard)+")(?![\\p{L}\\p{N}'])"));
+            custom=rules;stored=data;correctionsStored=correctionData;
         }
         if(speaker==null || !speaker.source.equals("Me") || speaker.trainedRules.isEmpty())return correct(previous,words,generic,custom);
         List<Rule> personal=new ArrayList<>(speaker.trainedRules);personal.addAll(custom);
