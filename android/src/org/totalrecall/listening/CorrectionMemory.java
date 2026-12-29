@@ -7,7 +7,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -42,6 +41,13 @@ final class CorrectionMemory {
         JSONArray rows;
         try{rows=new JSONArray(p.getString(KEY,"[]"));}
         catch(JSONException bad){rows=new JSONArray();}
+        // Idempotency: a repeated confirmation for the same source and pair is not a new lesson.
+        for(int i=0;i<rows.length();i++){
+            JSONObject prior=rows.optJSONObject(i);if(prior==null)continue;
+            if(sourceId.equals(prior.optString("sourceId","")) &&
+                heard.trim().equals(prior.optString("heard","")) &&
+                intended.trim().equals(prior.optString("intended","")))return;
+        }
         // Keep the full confirmation history bounded. Never silently overwrite a prior example.
         if(rows.length()>=LIMIT)throw new IllegalStateException("Correction memory is full; review or export it before adding more.");
         JSONObject row=new JSONObject();
