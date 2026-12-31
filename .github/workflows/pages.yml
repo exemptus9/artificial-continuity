@@ -14,7 +14,8 @@ concurrency:
 jobs:
   test:
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 does not yet support ubuntu-26.04 (current ubuntu-latest).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Check out the previous published source for the upgrade test
@@ -92,7 +93,8 @@ jobs:
       contents: read
       pages: write
       id-token: write
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 does not yet support ubuntu-26.04 (current ubuntu-latest).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Configure Pages
